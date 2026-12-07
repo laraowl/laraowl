@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Http\Controllers\Projects;
+
+use App\Http\Controllers\Controller;
+use App\Models\Project;
+use App\Models\Team;
+use App\Services\RequestFeedService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class LiveRequestController extends Controller
+{
+    public function __construct(protected RequestFeedService $requestFeed) {}
+
+    /**
+     * Every request the project received, in one live view.
+     */
+    public function index(Request $request, Team $current_team, Project $project): Response
+    {
+        $period = $request->query('period', '1h');
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search']));
+
+        return Inertia::render('projects/requests/live', [
+            ...$this->requestFeed->page($project, $filters, $period, $from, $to),
+            'filters' => $filters,
+            'period' => $period,
+            'from' => $from,
+            'to' => $to,
+        ]);
+    }
+
+    /**
+     * Requests newer than `since` for the live view, or the page after `cursor`.
+     */
+    public function feed(Request $request, Team $current_team, Project $project): JsonResponse
+    {
+        $period = $request->query('period', '1h');
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search']));
+        $since = $request->integer('since');
+
+        if ($since > 0) {
+            return response()->json($this->requestFeed->since($project, $filters, $period, $from, $to, $since));
+        }
+
+        $cursor = $request->query('cursor');
+
+        return response()->json(
+            $this->requestFeed->page($project, $filters, $period, $from, $to, is_string($cursor) ? $cursor : null)
+        );
+    }
+}

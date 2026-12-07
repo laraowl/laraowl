@@ -19,6 +19,7 @@ import {
 } from 'recharts';
 import { EmptyState } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
+import { RequestsNav } from '@/components/requests-nav';
 import { Card, CardContent } from '@/components/ui/card';
 import {
     Table,
@@ -126,6 +127,14 @@ export default function RequestsIndex({
             <Head title="Requests Monitoring" />
 
             <div className="space-y-8">
+                <RequestsNav
+                    teamSlug={teamSlug}
+                    projectSlug={projectSlug}
+                    period={period}
+                    from={from}
+                    to={to}
+                />
+
                 {/* Statistics Cards */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <Card className="group overflow-hidden border-border bg-card shadow-2xl">
