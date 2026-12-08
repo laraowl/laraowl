@@ -158,6 +158,31 @@ test('the queries list carries the statement and total duration', function () {
         ->and($row->avg_duration)->toBe(2000.0);
 });
 
+test('query groups sort by calls, total duration, or average duration in either direction', function () {
+    $project = Project::factory()->create();
+    $records = [];
+
+    foreach (['frequent' => [3, 100], 'costly' => [2, 900], 'slow' => [1, 1200]] as $name => [$calls, $duration]) {
+        for ($i = 0; $i < $calls; $i++) {
+            $records[] = ['t' => 'query', '_group' => $name, 'sql' => "select '$name'", 'duration' => $duration];
+        }
+    }
+
+    ingestGroups($project, $records);
+
+    $statements = fn (array $stats) => $stats['queries']->getCollection()->pluck('sql_query')->all();
+    expect($statements(service()->getQueryStats($project, '1h')))->toBe(["select 'frequent'", "select 'costly'", "select 'slow'"]);
+
+    foreach ([
+        'calls' => ["select 'frequent'", "select 'costly'", "select 'slow'"],
+        'total' => ["select 'costly'", "select 'slow'", "select 'frequent'"],
+        'avg' => ["select 'slow'", "select 'costly'", "select 'frequent'"],
+    ] as $sort => $expected) {
+        expect($statements(service()->getQueryStats($project, '1h', sort: $sort)))->toBe($expected)
+            ->and($statements(service()->getQueryStats($project, '1h', sort: $sort, direction: 'asc')))->toBe(array_reverse($expected));
+    }
+});
+
 test('the mail list counts what actually went out', function () {
     $project = Project::factory()->create();
 

@@ -42,6 +42,11 @@ RUN composer validate --strict \
   --no-dev \
   && composer clear-cache
 
+# Bootstrap against the dependencies installed in the image and surface
+# Artisan errors directly before Vite runs its Wayfinder plugin.
+RUN php artisan package:discover --ansi \
+  && php artisan wayfinder:generate --with-form
+
 # Install NPM dependencies and build frontend assets
 RUN npm install \
   && npm run build \
@@ -49,8 +54,7 @@ RUN npm install \
   && npm cache clean --force
 
 # Set permissions and prepare Laravel
-RUN php artisan package:discover --ansi \
-  && chown -R www-data:www-data /usr/share/caddy/html/storage \
+RUN chown -R www-data:www-data /usr/share/caddy/html/storage \
   && chown -R www-data:www-data /usr/share/caddy/html/bootstrap/cache \
   && chmod -R 775 /usr/share/caddy/html/storage \
   && chmod -R 775 /usr/share/caddy/html/bootstrap/cache

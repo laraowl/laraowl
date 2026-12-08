@@ -1,5 +1,12 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
-import { Database, ArrowUpRight, FileCode } from 'lucide-react';
+﻿import { Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    Database,
+    ArrowUpRight,
+    ChevronDown,
+    ChevronsUpDown,
+    ChevronUp,
+    FileCode,
+} from 'lucide-react';
 import {
     BarChart,
     Bar,
@@ -33,6 +40,8 @@ export default function QueriesIndex({
     period,
     from,
     to,
+    sort = 'calls',
+    direction = 'desc',
 }: {
     queries: any;
     timeSeries: any;
@@ -41,6 +50,8 @@ export default function QueriesIndex({
     period?: string | null;
     from?: string | null;
     to?: string | null;
+    sort?: string;
+    direction?: 'asc' | 'desc';
 }) {
     const { props }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
@@ -51,6 +62,19 @@ export default function QueriesIndex({
     useLiveReload(currentProject?.id);
 
     const data = queries.data || [];
+    const sortBy = (column: string) => {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('page');
+        params.set('sort', column);
+        params.set(
+            'direction',
+            sort === column && direction === 'desc' ? 'asc' : 'desc',
+        );
+        router.get(window.location.pathname, Object.fromEntries(params), {
+            preserveScroll: true,
+            preserveState: true,
+        });
+    };
     const queryDetailsHref = (hash: string | number) =>
         showQuery.url(
             {
@@ -179,15 +203,50 @@ export default function QueriesIndex({
                                         <TableHead className="text-center">
                                             Connection
                                         </TableHead>
-                                        <TableHead className="text-center">
-                                            Calls
-                                        </TableHead>
-                                        <TableHead className="text-right">
-                                            Total
-                                        </TableHead>
-                                        <TableHead className="text-right">
-                                            Avg
-                                        </TableHead>
+                                        {(
+                                            ['Calls', 'Total', 'Avg'] as const
+                                        ).map((label) => {
+                                            const column = label.toLowerCase();
+                                            const active = sort === column;
+                                            const Icon = active
+                                                ? direction === 'asc'
+                                                    ? ChevronUp
+                                                    : ChevronDown
+                                                : ChevronsUpDown;
+
+                                            return (
+                                                <TableHead
+                                                    key={column}
+                                                    className={
+                                                        column === 'calls'
+                                                            ? 'text-center'
+                                                            : 'text-right'
+                                                    }
+                                                    aria-sort={
+                                                        active
+                                                            ? direction ===
+                                                              'asc'
+                                                                ? 'ascending'
+                                                                : 'descending'
+                                                            : undefined
+                                                    }
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        className="inline-flex items-center gap-1 hover:text-foreground"
+                                                        onClick={() =>
+                                                            sortBy(column)
+                                                        }
+                                                    >
+                                                        {label}
+                                                        <Icon
+                                                            className="size-3"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </button>
+                                                </TableHead>
+                                            );
+                                        })}
                                         <TableHead className="pr-6 text-right">
                                             P95
                                         </TableHead>

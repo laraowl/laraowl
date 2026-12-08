@@ -93,7 +93,10 @@ class RecordController extends Controller
 
     protected function renderQueriesIndex(Project $project, string $period, ?string $from, ?string $to): Response
     {
-        return $this->renderWithStats('projects/queries', $this->recordService->getQueryStats($project, $period, $from, $to), $project, $period, $from, $to);
+        $sort = request()->string('sort', 'calls')->toString();
+        $direction = request()->string('direction', 'desc')->toString();
+
+        return $this->renderWithStats('projects/queries', $this->recordService->getQueryStats($project, $period, $from, $to, $sort, $direction), $project, $period, $from, $to);
     }
 
     protected function renderScheduledTasksIndex(Project $project, string $period, ?string $from, ?string $to): Response
