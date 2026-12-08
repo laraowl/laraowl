@@ -16,6 +16,14 @@ class SecurityService
     const SCORE_THRESHOLD_CRITICAL = 100;
 
     /**
+     * Headers that carry addresses and names, not attack input: Referer is the previous page (analysed when that page
+     * itself was requested), Origin and Host the site, From a crawler's contact address.
+     */
+    const HEADERS_NOT_SCANNED = ['referer', 'origin', 'host', 'from'];
+
+    const RISK_ORDER = ['low', 'medium', 'high', 'critical'];
+
+    /**
      * Advanced threat patterns with assigned risk scores.
      */
     protected array $threatPatterns = [
@@ -91,15 +99,16 @@ class SecurityService
 
         $payload = $record->payload;
         $ip = $payload['ip'] ?? 'unknown';
+        $headers = $this->headers($payload);
         $detectedThreats = [];
         $totalScore = 0;
 
         // 1. De-obfuscate and Prepare Inputs
         $rawInputs = [
-            'url' => $payload['url'] ?? '',
+            'url' => $this->pathAndQuery((string) ($payload['url'] ?? '')),
             'query' => json_encode($payload['query'] ?? []),
-            'body' => is_array($payload['payload'] ?? null) ? json_encode($payload['payload']) : ($payload['payload'] ?? ''),
-            'headers' => is_array($payload['headers'] ?? null) ? json_encode($payload['headers']) : ($payload['headers'] ?? ''),
+            'body' => is_array($payload['payload'] ?? null) ? json_encode($payload['payload']) : (string) ($payload['payload'] ?? ''),
+            'headers' => json_encode(array_diff_key($headers, array_flip(self::HEADERS_NOT_SCANNED))),
         ];
 
         $preparedInputs = [];
@@ -107,10 +116,14 @@ class SecurityService
             $decoded = urldecode($val);
             $preparedInputs[$key] = $decoded;
 
-            // Check for potential Base64/Hex obfuscation
+            // Penalty only when the input really decodes to something else, not for any long id or hash in it.
             if ($this->isObfuscated($decoded)) {
-                $preparedInputs[$key.'_decoded'] = $this->deobfuscate($decoded);
-                $totalScore += 10; // Penalty for obfuscated payload
+                $deobfuscated = $this->deobfuscate($decoded);
+
+                if ($deobfuscated !== $decoded) {
+                    $preparedInputs[$key.'_decoded'] = $deobfuscated;
+                    $totalScore += 10;
+                }
             }
         }
 
@@ -131,7 +144,7 @@ class SecurityService
         }
 
         // 3. Anomaly Detection (Scanner, UA, Status Codes)
-        $anomalies = $this->detectAnomalies($project, $ip, $payload);
+        $anomalies = $this->detectAnomalies($project, $ip, $payload, $headers);
         if (! empty($anomalies)) {
             foreach ($anomalies as $anomaly) {
                 $detectedThreats[] = $anomaly;
@@ -147,7 +160,7 @@ class SecurityService
     /**
      * Detect anomalies like rapid 404s (Scanning) or suspicious Headers.
      */
-    protected function detectAnomalies(Project $project, string $ip, array $payload): array
+    protected function detectAnomalies(Project $project, string $ip, array $payload, array $headers = []): array
     {
         $anomalies = [];
         $cachePrefix = "sec_anom_{$project->id}_{$ip}_";
@@ -168,7 +181,7 @@ class SecurityService
         }
 
         // B. User-Agent Anomaly
-        $ua = $payload['headers']['user-agent'] ?? '';
+        $ua = (string) ($headers['user-agent'] ?? '');
         $suspiciousBots = ['sqlmap', 'nmap', 'nikto', 'dirbuster', 'gobuster', 'python-requests'];
         foreach ($suspiciousBots as $bot) {
             if (Str::contains(strtolower($ua), $bot)) {
@@ -181,6 +194,50 @@ class SecurityService
         }
 
         return $anomalies;
+    }
+
+    /**
+     * The request headers, lower-case names, one string value each. Clients send them as an array or as a JSON string,
+     * and each value as a string or a list of strings.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, string>
+     */
+    protected function headers(array $payload): array
+    {
+        $headers = $payload['headers'] ?? [];
+
+        if (is_string($headers)) {
+            $headers = json_decode($headers, true);
+        }
+
+        if (! is_array($headers)) {
+            return [];
+        }
+
+        $flat = [];
+        foreach ($headers as $name => $value) {
+            $flat[strtolower((string) $name)] = is_array($value) ? implode(', ', array_map('strval', $value)) : (string) $value;
+        }
+
+        return $flat;
+    }
+
+    /**
+     * The path and query of a request URL, without scheme and host: the site's own address is not request input, and
+     * scanning it would flag every `https://site/...php` or `/robots.txt` address as remote file inclusion.
+     */
+    protected function pathAndQuery(string $url): string
+    {
+        $parts = parse_url($url);
+
+        if ($parts === false || ! isset($parts['host'])) {
+            return $url;
+        }
+
+        $path = $parts['path'] ?? '/';
+
+        return isset($parts['query']) ? $path.'?'.$parts['query'] : $path;
     }
 
     /**
@@ -230,8 +287,9 @@ class SecurityService
 
         $riskLevel = $this->getRiskLevel($cumulativeScore);
 
-        // Report
-        $hash = md5("security_{$riskLevel}_{$ip}");
+        // Report: one issue per IP. Its title and priority follow the highest risk reached; its status (an ignored or
+        // resolved issue) is kept.
+        $hash = md5("security_ip_{$ip}");
         $title = 'Security Issue: '.strtoupper($riskLevel)." Risk from $ip";
         $message = "Cumulative Threat Score: $cumulativeScore. Detected: ".collect($threats)->pluck('type')->unique()->implode(', ');
 
@@ -249,10 +307,15 @@ class SecurityService
         );
 
         $issue->increment('occurrences_count');
-        $issue->update([
-            'last_seen_at' => now(),
-            'message' => $message,
-        ]);
+
+        $changes = ['last_seen_at' => now(), 'message' => $message];
+
+        if (array_search($riskLevel, self::RISK_ORDER, true) > array_search($issue->priority, self::RISK_ORDER, true)) {
+            $changes['title'] = $title;
+            $changes['priority'] = $this->getPriority($riskLevel);
+        }
+
+        $issue->update($changes);
 
         $record->update(['issue_id' => $issue->id]);
 

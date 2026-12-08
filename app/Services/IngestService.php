@@ -45,7 +45,7 @@ class IngestService
 
             foreach ($records as $data) {
                 $type = $data['t'] ?? null;
-                if (! $type) {
+                if (! $type || $this->isFrameworkCacheBookkeeping($type, $data)) {
                     continue;
                 }
 
@@ -110,6 +110,16 @@ class IngestService
         });
 
         ProjectDataIngested::dispatch($project);
+    }
+
+    /**
+     * Laravel's Cache::flexible() reads and writes a second key next to each value (`illuminate:cache:flexible:created:…`,
+     * the time it was stored), so every flexible lookup arrived as two events: one miss looked like two, and hits and
+     * writes doubled too. Only the value's own event is kept.
+     */
+    protected function isFrameworkCacheBookkeeping(string $type, array $data): bool
+    {
+        return $type === 'cache-event' && str_starts_with((string) ($data['key'] ?? ''), 'illuminate:cache:flexible:');
     }
 
     /**

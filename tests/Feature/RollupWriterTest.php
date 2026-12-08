@@ -129,6 +129,23 @@ test('cache events split into hits, misses and writes', function () {
         ->and($rollup->server_error_count)->toBe(1);
 });
 
+test('the flexible cache bookkeeping keys are neither stored nor counted', function () {
+    $project = Project::factory()->create();
+
+    ingestRecords($project, [
+        ['t' => 'cache-event', 'key' => 'tenant1_website_products_x', 'type' => 'miss'],
+        ['t' => 'cache-event', 'key' => 'illuminate:cache:flexible:created:tenant1_website_products_x', 'type' => 'miss'],
+        ['t' => 'cache-event', 'key' => 'tenant1_website_products_x', 'type' => 'write'],
+        ['t' => 'cache-event', 'key' => 'illuminate:cache:flexible:created:tenant1_website_products_x', 'type' => 'write'],
+    ]);
+
+    $rollup = rollupFor($project, 'cache-event');
+
+    expect($rollup->misses)->toBe(1)
+        ->and($rollup->writes)->toBe(1)
+        ->and($project->records()->where('type', 'cache-event')->count())->toBe(2);
+});
+
 test('a non numeric outgoing status is not read as a status code', function () {
     $project = Project::factory()->create();
 
