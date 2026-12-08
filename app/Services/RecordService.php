@@ -115,7 +115,24 @@ class RecordService
                 'min' => round((float) ($requestStats->min_duration ?? 0), 2),
             ],
             'total_exceptions' => (int) $exceptionStats->total,
-            'recent_issues' => $project->issues()->where('status', 'open')->latest('last_seen_at')->limit(5)->get(),
+            'recent_issues' => $project->issues()
+                ->where('status', 'open')
+                ->latest('last_seen_at')
+                ->limit(5)
+                ->get([
+                    'id',
+                    'project_id',
+                    'hash',
+                    'type',
+                    'title',
+                    'message',
+                    'status',
+                    'priority',
+                    'occurrences_count',
+                    'users_count',
+                    'first_seen_at',
+                    'last_seen_at',
+                ]),
             'timeSeries' => $this->getDetailedTimeSeries($project, 'request', $period, $from, $to),
             'exceptionTimeSeries' => $this->getDetailedTimeSeries($project, 'exception', $period, $from, $to),
             'job_stats' => [
