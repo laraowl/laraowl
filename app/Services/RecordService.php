@@ -115,7 +115,24 @@ class RecordService
                 'min' => round((float) ($requestStats->min_duration ?? 0), 2),
             ],
             'total_exceptions' => (int) $exceptionStats->total,
-            'recent_issues' => $project->issues()->where('status', 'open')->latest('last_seen_at')->limit(5)->get(),
+            'recent_issues' => $project->issues()
+                ->where('status', 'open')
+                ->latest('last_seen_at')
+                ->limit(5)
+                ->get([
+                    'id',
+                    'project_id',
+                    'hash',
+                    'type',
+                    'title',
+                    'message',
+                    'status',
+                    'priority',
+                    'occurrences_count',
+                    'users_count',
+                    'first_seen_at',
+                    'last_seen_at',
+                ]),
             'timeSeries' => $this->getDetailedTimeSeries($project, 'request', $period, $from, $to),
             'exceptionTimeSeries' => $this->getDetailedTimeSeries($project, 'exception', $period, $from, $to),
             'job_stats' => [
@@ -345,13 +362,16 @@ class RecordService
     /**
      * Query Aggregation
      */
-    public function getQueryStats(Project $project, ?string $period = null, ?string $from = null, ?string $to = null): array
+    public function getQueryStats(Project $project, ?string $period = null, ?string $from = null, ?string $to = null, string $sort = 'calls', string $direction = 'desc'): array
     {
-        $duration = $this->jsonNumeric('duration');
+        $sortMap = ['calls' => 'total', 'total' => 'sum_duration', 'avg' => 'avg_duration'];
+        $sort = isset($sortMap[$sort]) ? $sort : 'calls';
+        $direction = $direction === 'asc' ? 'asc' : 'desc';
 
         $overview = $this->rollupTotals($project, 'query', $period, $from, $to);
 
-        $queries = $this->groupList($project, 'query', $period, $from, $to)
+        $queries = $this->groupList($project, 'query', $period, $from, $to, sort: $sort, direction: $direction, sortMap: $sortMap)
+            ->withQueryString()
             ->through(function ($row) {
                 $row->sql_query = $row->sublabel;
                 $row->db_connection = $row->label ?? 'mysql';
@@ -363,6 +383,8 @@ class RecordService
 
         return [
             'queries' => $queries,
+            'sort' => $sort,
+            'direction' => $direction,
             'timeSeries' => $this->getDetailedTimeSeries($project, 'query', $period, $from, $to),
             'overview' => [
                 'total' => (int) $overview->total,
@@ -1303,7 +1325,8 @@ class RecordService
             ->forPeriod($period, $from, $to)
             ->select($columns)
             ->groupBy('group_key')
-            ->orderBy($orderBy, $direction);
+            ->orderBy($orderBy, $direction)
+            ->orderBy('group_key');
 
         return $this->paginateWithKnownTotal(
             $groups,

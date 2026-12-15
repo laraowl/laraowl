@@ -87,14 +87,18 @@ class HandleInertiaRequests extends Middleware
 
                 $projectParam = $request->route('project');
                 if ($projectParam instanceof Project) {
-                    return $projectParam;
+                    return $this->projectNavigationPayload($projectParam);
                 }
 
                 if (is_string($projectParam)) {
-                    return $team?->projects()->where('slug', $projectParam)->first();
+                    $project = $team?->projects()->where('slug', $projectParam)->first();
+
+                    return $project ? $this->projectNavigationPayload($project) : null;
                 }
 
-                return $team?->projects()->first();
+                $project = $team?->projects()->first();
+
+                return $project ? $this->projectNavigationPayload($project) : null;
             },
             'period' => fn () => $request->query('period', '1h'),
             'from' => fn () => $request->query('from'),
@@ -105,6 +109,22 @@ class HandleInertiaRequests extends Middleware
                 'mcpToken' => fn () => $request->session()->get('mcpToken'),
             ],
         ];
+    }
+
+    /**
+     * Keep the globally shared project prop small. A full Eloquent model can
+     * carry loaded attributes/relations and is serialized on every Inertia
+     * response, including the dashboard.
+     */
+    protected function projectNavigationPayload(Project $project): array
+    {
+        return $project->only([
+            'id',
+            'team_id',
+            'name',
+            'slug',
+            'uptime_monitoring_enabled',
+        ]);
     }
 
     /**
