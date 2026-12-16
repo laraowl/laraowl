@@ -441,7 +441,7 @@ This handles:
 | Section | Description |
 |---|---|
 | **Overview** | High-level project health — requests, errors, performance at a glance |
-| **Requests** | HTTP traffic analysis with route-level breakdown |
+| **Requests** | HTTP traffic analysis with route-level breakdown, plus a live feed of every individual request, filterable by status, method, path, IP or user |
 | **Exceptions** | Grouped errors with stack traces and occurrence tracking |
 | **Jobs** | Queue job monitoring — processed, failed, duration |
 | **Commands** | Artisan command execution history |

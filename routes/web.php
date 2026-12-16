@@ -6,6 +6,7 @@ use App\Http\Controllers\Projects\FirewallController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
 use App\Http\Controllers\Projects\IssueController;
+use App\Http\Controllers\Projects\LiveRequestController;
 use App\Http\Controllers\Projects\ProjectController;
 use App\Http\Controllers\Projects\RecordController;
 use App\Http\Controllers\Projects\ThresholdController;
@@ -64,6 +65,8 @@ Route::prefix('{current_team}/{project}')
         // Monitors (Clean Routes)
         Route::get('requests', [RecordController::class, 'index'])->name('requests');
         Route::get('requests/routes/{hash}', [RecordController::class, 'showDetails'])->name('requests.show');
+        Route::get('requests/live', [LiveRequestController::class, 'index'])->name('requests.live');
+        Route::get('requests/live/feed', [LiveRequestController::class, 'feed'])->name('requests.live.feed');
         Route::get('records/{record}', [RecordController::class, 'showOccurrence'])->name('records.show');
 
         Route::get('jobs', [RecordController::class, 'index'])->name('jobs');
