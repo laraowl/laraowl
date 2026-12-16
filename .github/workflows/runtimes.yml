@@ -7,13 +7,13 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
           extensions: sqlite3, pdo_sqlite, redis, gd, intl, pcntl
           coverage: none
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: composer install --no-interaction --prefer-dist
@@ -36,8 +36,8 @@ jobs:
     env:
       DATABASE: ${{ matrix.database }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Configure isolated services
@@ -53,11 +53,20 @@ jobs:
                   s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|
                   s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=$(openssl rand -hex 16)/
                   s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 16)/" .env
-      - name: Build and run the selected stack
+      - name: Validate Compose settings
         run: |
           docker compose config --quiet
-          docker compose build app caddy
-          docker compose up -d --no-build --wait --wait-timeout 240
+      - name: Build Classic and Caddy
+        run: |
+          for attempt in 1 2 3; do
+            if docker compose build app caddy 2>&1 | tee "$RUNNER_TEMP/build.log"; then exit 0; fi
+            grep -Eqi '429|too many requests' "$RUNNER_TEMP/build.log" || exit 1
+            sleep $((attempt * 20))
+          done
+          exit 1
+        shell: bash
+      - name: Start services
+        run: docker compose up -d --no-build --wait --wait-timeout 240
       - name: Check Classic, database and queued ingestion
         run: |
           docker compose exec -T app frankenphp version
@@ -103,7 +112,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Publish the verified version
         env:
           GH_TOKEN: ${{ github.token }}
