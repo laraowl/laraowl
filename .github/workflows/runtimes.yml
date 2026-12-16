@@ -40,6 +40,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Use an isolated Docker configuration for public images
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-public"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-public" >> "$GITHUB_ENV"
       - name: Configure isolated services
         run: |
           cp .env.production.example .env
