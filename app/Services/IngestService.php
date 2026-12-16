@@ -41,6 +41,17 @@ class IngestService
 
         DB::transaction(function () use ($project, $records) {
             $batch = [];
+            $pending = [];
+            $bytes = 0;
+            $flush = static function () use (&$pending, &$bytes): void {
+                if ($pending) {
+                    Record::query()->insert($pending);
+                    $pending = [];
+                    $bytes = 0;
+                }
+            };
+            // Keep all chunks in the same minute even when a batch crosses a boundary.
+            $seenAt = now();
             $exceptions = 0;
 
             foreach ($records as $data) {
@@ -49,7 +60,8 @@ class IngestService
                     continue;
                 }
 
-                $record = $project->records()->create([
+                $record = new Record([
+                    'project_id' => $project->id,
                     'type' => $type,
                     'payload' => $data,
                     'fingerprint' => $this->calculateFingerprint($type, $data),
@@ -57,23 +69,47 @@ class IngestService
                     'ip' => $this->rollupWriter->ipFor($data),
                     'trace_id' => $this->rollupWriter->traceIdFor($data),
                     'message' => $this->rollupWriter->messageFor($type, $data),
-                    'created_at' => now(),
+                    'created_at' => $seenAt,
                 ]);
+
+                if (count($batch) >= 500) {
+                    $flush();
+                    $this->rollupWriter->record($project, $batch);
+                    $batch = [];
+                }
 
                 $batch[] = [
                     'type' => $type,
                     'payload' => $data,
                     'fingerprint' => $record->fingerprint,
-                    'created_at' => $record->created_at,
+                    'created_at' => $seenAt,
                 ];
+
+                $threshold = $this->exceededThreshold($project, $type, $data);
+                $finding = $type === 'request' ? $this->securityService->inspectRequest($project, $data) : null;
+
+                // Keep insertion order and obtain IDs for records with side effects.
+                if (! $threshold && $finding === null && ! in_array($type, ['exception', 'security-audit', 'heartbeat'], true)) {
+                    $attributes = $record->getAttributes();
+                    $pending[] = $attributes;
+                    $bytes += strlen($attributes['payload']);
+                    if (count($pending) >= 100 || $bytes >= 1048576) {
+                        $flush();
+                    }
+
+                    continue;
+                }
+
+                $flush();
+                $record->save();
 
                 if ($type === 'exception') {
                     $exceptions++;
                     $this->handleException($project, $record);
                 }
 
-                if ($type === 'request') {
-                    $this->securityService->analyze($project, $record);
+                if ($finding !== null) {
+                    $this->securityService->applyFinding($project, $record, $finding);
                 }
 
                 if ($type === 'security-audit') {
@@ -97,8 +133,12 @@ class IngestService
                     ]);
                 }
 
-                $this->checkThresholds($project, $record);
+                if ($threshold) {
+                    $this->handleSlowPerformance($project, $record, $threshold);
+                }
             }
+
+            $flush();
 
             $this->rollupWriter->record($project, $batch);
 
@@ -115,16 +155,15 @@ class IngestService
     /**
      * Check if a record exceeds any performance thresholds.
      */
-    protected function checkThresholds(Project $project, Record $record): void
+    protected function exceededThreshold(Project $project, string $type, array $payload): ?Threshold
     {
-        $payload = $record->payload;
         $duration = $payload['duration'] ?? null;
 
         if ($duration === null) {
-            return;
+            return null;
         }
 
-        $thresholdType = match ($record->type) {
+        $thresholdType = match ($type) {
             'request' => 'route',
             'job-attempt', 'queued-job' => 'job',
             'command' => 'command',
@@ -134,7 +173,7 @@ class IngestService
         };
 
         if (! $thresholdType) {
-            return;
+            return null;
         }
 
         $key = match ($thresholdType) {
@@ -146,7 +185,7 @@ class IngestService
         };
 
         if (! $key) {
-            return;
+            return null;
         }
 
         $threshold = $this->enabledThresholds($project)[$thresholdType.'|'.$key] ?? null;
@@ -154,9 +193,7 @@ class IngestService
         // Durations arrive in microseconds; thresholds are authored in
         // milliseconds (the UI shows "{value}ms"). Without the conversion a
         // 500ms threshold fired at 500µs — a thousand times too eagerly.
-        if ($threshold && $duration > $threshold->value * 1000) {
-            $this->handleSlowPerformance($project, $record, $threshold);
-        }
+        return $threshold && $duration > $threshold->value * 1000 ? $threshold : null;
     }
 
     /**

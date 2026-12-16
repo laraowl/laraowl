@@ -1,0 +1,10 @@
+{
+    admin off
+    auto_https off
+    persist_config off
+    frankenphp
+}
+:8080 {
+    root * /usr/share/caddy/html/public
+    php_server
+}

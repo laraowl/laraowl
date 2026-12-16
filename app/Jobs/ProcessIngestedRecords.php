@@ -21,9 +21,14 @@ class ProcessIngestedRecords implements ShouldQueue
      */
     public $tries = 3;
 
+    // Let the failed transaction release its locks before the queue retries.
+    public $backoff = [1, 3];
+
     protected $project;
 
-    protected $records;
+    protected $records = [];
+
+    protected ?string $compressed = null;
 
     /**
      * Create a new job instance.
@@ -31,6 +36,20 @@ class ProcessIngestedRecords implements ShouldQueue
     public function __construct(Project $project, array $records)
     {
         $this->project = $project;
+        // Keep small and synchronous jobs cheap. Text encoding keeps queue JSON valid.
+        if (count($records) >= 25 && config('laraowl.compress_ingest') && config('queue.default') !== 'sync'
+            && function_exists('gzencode')) {
+            $json = json_encode($records, JSON_PRESERVE_ZERO_FRACTION);
+            if ($json !== false && strlen($json) >= 4096) {
+                $bytes = gzencode($json, 1);
+                if ($bytes !== false && strlen($bytes) * 4 < strlen($json) * 3) {
+                    $this->compressed = base64_encode($bytes);
+
+                    return;
+                }
+            }
+        }
+
         $this->records = $records;
     }
 
@@ -39,6 +58,11 @@ class ProcessIngestedRecords implements ShouldQueue
      */
     public function handle(IngestService $ingestService): void
     {
-        $ingestService->ingest($this->project, $this->records);
+        $records = $this->records;
+        if ($this->compressed !== null) {
+            $records = json_decode(gzdecode(base64_decode($this->compressed, true)), true, 512, JSON_THROW_ON_ERROR);
+        }
+
+        $ingestService->ingest($this->project, $records);
     }
 }

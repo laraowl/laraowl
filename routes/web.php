@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Projects\AlertRuleController;
 use App\Http\Controllers\Projects\FirewallController;
+use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
 use App\Http\Controllers\Projects\IssueController;
 use App\Http\Controllers\Projects\ProjectController;
@@ -44,6 +45,8 @@ Route::prefix('{current_team}/{project}')
     ->scopeBindings()
     ->group(function () {
         Route::get('dashboard', [RecordController::class, 'index'])->name('dashboard');
+
+        Route::get('insights', InsightsController::class)->name('insights');
 
         // Issues
         Route::get('issues', [IssueController::class, 'index'])->name('issues');

@@ -15,3 +15,14 @@ Schedule::command('projects:check-health')
     ->runInBackground();
 Schedule::command('model:prune')->daily();
 Schedule::command('laraowl:update --check')->daily();
+
+$connection = config('queue.default');
+$limit = config('laraowl.queue_warning_size');
+if ($limit > 0 && in_array(config("queue.connections.$connection.driver"), ['redis', 'database'], true)) {
+    $queue = config("queue.connections.$connection.queue", 'default');
+    Schedule::command('queue:monitor', ["$connection:$queue", "--max=$limit"])->everyMinute();
+}
+
+if (config('laraowl.scan_anomalies')) {
+    Schedule::command('laraowl:scan-anomalies')->everyMinute()->withoutOverlapping(10);
+}

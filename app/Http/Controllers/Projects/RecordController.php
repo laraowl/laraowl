@@ -60,7 +60,10 @@ class RecordController extends Controller
      */
     protected function renderDashboardIndex(Project $project, string $period, ?string $from, ?string $to): Response
     {
-        return $this->renderWithStats('dashboard', $this->recordService->getDashboardStats($project, $period, $from, $to), $project, $period, $from, $to);
+        return Inertia::render('dashboard/index', $this->recordService->dashboard($project, $period, $from, $to) + [
+            'from' => $from,
+            'to' => $to,
+        ]);
     }
 
     protected function renderRequestsIndex(Project $project, string $period, ?string $from, ?string $to): Response

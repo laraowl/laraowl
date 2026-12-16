@@ -10,6 +10,15 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 
+// PHP 8.6 emits a create_sid compatibility notice while loading these handlers.
+// Load them before Laravel converts the notice to a request exception.
+if (PHP_VERSION_ID >= 80600 && PHP_VERSION_ID < 90000) {
+    foreach (['File', 'Database', 'CacheBased', 'Cookie', 'Array', 'Null'] as $handler) {
+        class_exists('Illuminate\\Session\\'.$handler.'SessionHandler');
+    }
+    unset($handler);
+}
+
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
@@ -19,6 +28,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        if ($proxy = env('LARAOWL_TRUSTED_PROXY')) {
+            $middleware->trustProxies(at: $proxy, headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO);
+        }
+
         $middleware->alias([
             'laraowl.token' => VerifyLaraowlToken::class,
         ]);

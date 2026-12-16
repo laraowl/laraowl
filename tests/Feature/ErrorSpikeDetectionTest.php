@@ -95,7 +95,7 @@ test('the spike check never counts the raw records', function () {
 
     $queries = [];
     DB::listen(function ($query) use (&$queries) {
-        $queries[] = $query->sql;
+        $queries[] = str_replace('`', '"', $query->sql);
     });
 
     $ingest->ingest($project, exceptions(12));

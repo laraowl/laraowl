@@ -64,27 +64,10 @@ test('dashboard active users resolve real email from user detail records', funct
 test('user history resolves real email from user detail records', function () {
     $project = Project::factory()->create();
 
-    $project->records()->create([
-        'type' => 'user',
-        'payload' => [
-            't' => 'user',
-            'id' => 789,
-            'name' => 'Katherine Johnson',
-            'username' => 'katherine@example.com',
-        ],
-        'created_at' => now(),
-    ]);
-
-    $project->records()->create([
-        'type' => 'request',
-        'fingerprint' => 'request-user-789',
-        'payload' => [
-            't' => 'request',
-            'user' => 789,
-            'status_code' => 200,
-            'duration' => 25,
-        ],
-        'created_at' => now(),
+    // Populate both the indexed user key and the hourly lookup used by history.
+    app(IngestService::class)->ingest($project, [
+        ['t' => 'user', 'id' => 789, 'name' => 'Katherine Johnson', 'username' => 'katherine@example.com'],
+        ['t' => 'request', 'user' => 789, 'status_code' => 200, 'duration' => 25],
     ]);
 
     $history = app(RecordService::class)->getUserHistory($project, md5('789'), '24h');
@@ -92,4 +75,19 @@ test('user history resolves real email from user detail records', function () {
     expect($history['user_name'])->toBe('Katherine Johnson')
         ->and($history['user_email'])->toBe('katherine@example.com')
         ->and((string) $history['user_id'])->toBe('789');
+});
+
+test('profile lookup breaks timestamp ties by id within the current project', function () {
+    $this->freezeTime();
+    $project = Project::factory()->create();
+    app(IngestService::class)->ingest($project, [
+        ['t' => 'request', 'user' => 9, 'status_code' => 200],
+        ['t' => 'user', 'id' => 9, 'name' => 'Old'],
+        ['t' => 'user', 'id' => '9', 'name' => 'Current'],
+    ]);
+    app(IngestService::class)->ingest(Project::factory()->create(), [
+        ['t' => 'user', 'id' => 9, 'name' => 'Other'],
+    ]);
+
+    expect(app(RecordService::class)->getUserStats($project, '24h')['users']->items()[0]->user_name)->toBe('Current');
 });

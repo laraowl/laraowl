@@ -89,7 +89,15 @@ class SecurityService
             return;
         }
 
-        $payload = $record->payload;
+        $finding = $this->inspectRequest($project, $record->payload);
+        if ($finding !== null) {
+            $this->applyFinding($project, $record, $finding);
+        }
+    }
+
+    /** @return array{threats: array, score: int}|null */
+    public function inspectRequest(Project $project, array $payload): ?array
+    {
         $ip = $payload['ip'] ?? 'unknown';
         $detectedThreats = [];
         $totalScore = 0;
@@ -139,9 +147,13 @@ class SecurityService
             }
         }
 
-        if (! empty($detectedThreats)) {
-            $this->processThreats($project, $record, $detectedThreats, $totalScore);
-        }
+        return $detectedThreats ? ['threats' => $detectedThreats, 'score' => $totalScore] : null;
+    }
+
+    /** @param array{threats: array, score: int} $finding */
+    public function applyFinding(Project $project, Record $record, array $finding): void
+    {
+        $this->processThreats($project, $record, $finding['threats'], $finding['score']);
     }
 
     /**

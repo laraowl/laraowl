@@ -1,70 +1,36 @@
+# syntax=docker/dockerfile:1
 FROM composer:2 AS composer
+FROM node:22-bookworm-slim AS node
 
-FROM php:8.3-fpm-alpine AS app
-COPY --from=composer /usr/bin/composer /usr/bin/composer
+FROM dunglas/frankenphp:1-php8.4-bookworm AS php
+RUN install-php-extensions pdo_mysql pdo_pgsql gd bcmath zip exif pcntl redis opcache intl
 
-# Install required dependencies
-RUN apk --no-cache add \
-    su-exec \
-    postgresql-dev \
-    libpng-dev \
-    zlib-dev \
-    oniguruma-dev \
-    libzip-dev \
-    zip \
-    unzip \
-    autoconf \
-    gcc \
-    g++ \
-    make \
-    bash \
-    postgresql-client \
-    linux-headers \
-    libtool \
-    nodejs \
-    npm
-
-# Add extra PHP dependencies
-RUN docker-php-ext-install pdo pgsql pdo_pgsql gd bcmath zip exif pcntl \
-    && pecl install redis \
-    && docker-php-ext-enable redis \
-    && docker-php-ext-configure pcntl --enable-pcntl
-
-WORKDIR /usr/share/caddy/html/
+FROM php AS build
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+WORKDIR /usr/share/caddy/html
 COPY . .
+RUN mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/views storage/framework/sessions storage/logs storage/app/public storage/app/private \
+ && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --no-interaction --no-progress --no-scripts --prefer-dist --optimize-autoloader \
+ && php artisan package:discover
+ARG VITE_APP_NAME
+ARG VITE_REVERB_APP_KEY
+ARG VITE_REVERB_HOST
+ARG VITE_REVERB_PORT
+ARG VITE_REVERB_SCHEME
+RUN npm ci --ignore-scripts --no-audit --no-fund && npm run build && rm -rf node_modules
 
-# Install dependencies with composer
-RUN composer validate --strict \
-  && composer install \
-  --no-interaction \
-  --no-progress \
-  --no-scripts \
-  --no-dev \
-  && composer clear-cache
+FROM caddy:2-alpine AS edge
+COPY docker/Caddyfile /etc/caddy/Caddyfile
 
-# Bootstrap against the dependencies installed in the image and surface
-# Artisan errors directly before Vite runs its Wayfinder plugin.
-RUN php artisan package:discover --ansi \
-  && php artisan wayfinder:generate --with-form
-
-# Install NPM dependencies and build frontend assets
-RUN npm install \
-  && npm run build \
-  && rm -rf node_modules \
-  && npm cache clean --force
-
-# Set permissions and prepare Laravel
-RUN chown -R www-data:www-data /usr/share/caddy/html/storage \
-  && chown -R www-data:www-data /usr/share/caddy/html/bootstrap/cache \
-  && chmod -R 775 /usr/share/caddy/html/storage \
-  && chmod -R 775 /usr/share/caddy/html/bootstrap/cache
-
-COPY ./docker/php-fpm-entrypoint /usr/local/bin/php-entrypoint
-
-RUN chmod a+x /usr/local/bin/*
-
-FROM app
-
-ENTRYPOINT ["/usr/local/bin/php-entrypoint"]
-
-CMD ["php-fpm"]
+FROM php AS classic
+WORKDIR /usr/share/caddy/html
+COPY --from=build --chown=www-data:www-data /usr/share/caddy/html .
+ENV XDG_CONFIG_HOME=/tmp/config XDG_DATA_HOME=/tmp/data
+RUN chown www-data:www-data storage bootstrap/cache
+ENV HOME=/tmp
+USER www-data
+ENTRYPOINT ["sh", "docker/entrypoint.sh"]
+CMD ["frankenphp", "run", "--adapter", "caddyfile", "--config", "docker/Classic.Caddyfile"]
