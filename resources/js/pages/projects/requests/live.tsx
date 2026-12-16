@@ -227,7 +227,7 @@ function LiveRequestFeed({
     const {
         requests,
         freshIds,
-        nextCursor,
+        canLoadOlder,
         loadOlder,
         loadingOlder,
         paused,
@@ -415,7 +415,7 @@ function LiveRequestFeed({
                     </Table>
 
                     <div className="flex items-center justify-center border-t border-border p-4">
-                        {nextCursor ? (
+                        {canLoadOlder ? (
                             <Button
                                 variant="outline"
                                 size="sm"
@@ -428,7 +428,7 @@ function LiveRequestFeed({
                         ) : (
                             <span className="text-xs text-muted-foreground">
                                 {requests.length >= MAX_ROWS
-                                    ? `Showing the latest ${formatCompactNumber(MAX_ROWS)} requests.`
+                                    ? `Showing the latest ${MAX_ROWS.toLocaleString('en-US')} requests. Narrow the filters or period to see older ones.`
                                     : 'No older requests in the selected period.'}
                             </span>
                         )}
