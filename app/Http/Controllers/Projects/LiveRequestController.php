@@ -36,6 +36,8 @@ class LiveRequestController extends Controller
 
     /**
      * Requests newer than `since` for the live view, or the page after `cursor`.
+     *
+     * With both, `cursor` pages on through the requests newer than `since`.
      */
     public function feed(Request $request, Team $current_team, Project $project): JsonResponse
     {
@@ -44,15 +46,13 @@ class LiveRequestController extends Controller
         $to = $request->query('to');
         $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search']));
         $since = $request->integer('since');
+        $cursor = $request->query('cursor');
+        $cursor = is_string($cursor) ? $cursor : null;
 
         if ($since > 0) {
-            return response()->json($this->requestFeed->since($project, $filters, $period, $from, $to, $since));
+            return response()->json($this->requestFeed->since($project, $filters, $period, $from, $to, $since, $cursor));
         }
 
-        $cursor = $request->query('cursor');
-
-        return response()->json(
-            $this->requestFeed->page($project, $filters, $period, $from, $to, is_string($cursor) ? $cursor : null)
-        );
+        return response()->json($this->requestFeed->page($project, $filters, $period, $from, $to, $cursor));
     }
 }

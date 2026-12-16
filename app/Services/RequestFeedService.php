@@ -24,9 +24,12 @@ class RequestFeedService
     public const PAGE_SIZE = 50;
 
     /**
-     * The most rows a single "what's new" poll returns.
+     * Rows in each page of a "what's new" poll.
+     *
+     * A burst bigger than this comes back over several pages, linked by the
+     * same (created_at, id) cursor as history, so none of it is skipped.
      */
-    public const NEWEST_LIMIT = 100;
+    public const NEWER_PAGE_SIZE = 100;
 
     /**
      * How far before the client's newest row a poll looks again.
@@ -83,8 +86,44 @@ class RequestFeedService
      */
     public function page(Project $project, array $filters, ?string $period, ?string $from, ?string $to, ?string $cursor = null): array
     {
-        $paginator = $this->query($project, $filters, $period, $from, $to)
-            ->cursorPaginate(self::PAGE_SIZE, cursor: $cursor);
+        return $this->paginate(
+            $project,
+            $this->query($project, $filters, $period, $from, $to),
+            self::PAGE_SIZE,
+            $cursor,
+        );
+    }
+
+    /**
+     * Requests recorded from the given moment on, newest first, a page at a time.
+     *
+     * The next cursor is null once the page reaches the start of the look back
+     * window. Its cursor also works with page(), so the client can carry on
+     * into history from wherever it stopped walking.
+     *
+     * @param  array{status: string|null, method: string|null, search: string|null}  $filters
+     * @return array{requests: list<array<string, mixed>>, next_cursor: string|null}
+     */
+    public function since(Project $project, array $filters, ?string $period, ?string $from, ?string $to, int $since, ?string $cursor = null): array
+    {
+        return $this->paginate(
+            $project,
+            $this->query($project, $filters, $period, $from, $to)
+                ->where('created_at', '>=', Date::createFromTimestamp($since - self::LOOKBACK_SECONDS, config('app.timezone'))),
+            self::NEWER_PAGE_SIZE,
+            $cursor,
+        );
+    }
+
+    /**
+     * One page of requests in (created_at, id) order, and the cursor to the next.
+     *
+     * @param  HasMany<Record, Project>  $query
+     * @return array{requests: list<array<string, mixed>>, next_cursor: string|null}
+     */
+    protected function paginate(Project $project, HasMany $query, int $perPage, ?string $cursor): array
+    {
+        $paginator = $query->cursorPaginate($perPage, cursor: $cursor);
 
         // Encoded before presenting, since the cursor is read off the models.
         $nextCursor = $paginator->nextCursor()?->encode();
@@ -92,24 +131,6 @@ class RequestFeedService
         return [
             'requests' => $this->present($project, new Collection($paginator->items())),
             'next_cursor' => $nextCursor,
-        ];
-    }
-
-    /**
-     * Requests recorded from the given moment on, newest first.
-     *
-     * @param  array{status: string|null, method: string|null, search: string|null}  $filters
-     * @return array{requests: list<array<string, mixed>>}
-     */
-    public function since(Project $project, array $filters, ?string $period, ?string $from, ?string $to, int $since): array
-    {
-        $records = $this->query($project, $filters, $period, $from, $to)
-            ->where('created_at', '>=', Date::createFromTimestamp($since - self::LOOKBACK_SECONDS, config('app.timezone')))
-            ->limit(self::NEWEST_LIMIT)
-            ->get();
-
-        return [
-            'requests' => $this->present($project, $records),
         ];
     }
 

@@ -5,19 +5,21 @@ import {
     useState,
     useSyncExternalStore,
 } from 'react';
+import {
+    timestampOf,
+    walkNewer,
+    withNewer,
+    withOlder,
+} from '@/lib/live-requests';
+import type {
+    FeedPage,
+    FeedState,
+    LiveRequest,
+    NewerRequests,
+} from '@/lib/live-requests';
 
-export type LiveRequest = {
-    id: number;
-    created_at: string;
-    method: string;
-    path: string;
-    route: string | null;
-    status_code: number | null;
-    duration: number | null;
-    ip: string | null;
-    server: string | null;
-    user: { id: string; name: string | null } | null;
-};
+export { MAX_ROWS } from '@/lib/live-requests';
+export type { LiveRequest } from '@/lib/live-requests';
 
 export type LiveRequestFilters = {
     status: string | null;
@@ -31,30 +33,14 @@ export type LiveRequestFilters = {
  */
 export type LiveTransport = 'websocket' | 'polling';
 
-type FeedResponse = {
-    requests: LiveRequest[];
-    next_cursor?: string | null;
-};
-
 /** Never ask for new requests more often than this. */
 const MIN_REFRESH_MS = 1000;
 
 /** How often to ask when there is no socket telling us to. */
 export const POLL_INTERVAL_MS = 5000;
 
-/** The most rows the live view keeps in memory. */
-export const MAX_ROWS = 1000;
-
 /** How long a newly arrived row stays highlighted. */
 const FRESH_HIGHLIGHT_MS = 2500;
-
-function timestampOf(request: LiveRequest): number {
-    return Date.parse(request.created_at);
-}
-
-function newestFirst(a: LiveRequest, b: LiveRequest): number {
-    return timestampOf(b) - timestampOf(a) || b.id - a.id;
-}
 
 function socketConnection(): any {
     if (typeof window === 'undefined') {
@@ -104,10 +90,12 @@ export function useLiveRequests({
     initialRequests: LiveRequest[];
     initialCursor: string | null;
 }) {
-    const { get } = useHttp<Record<string, never>, FeedResponse>();
+    const { get } = useHttp<Record<string, never>, FeedPage>();
 
-    const [requests, setRequests] = useState<LiveRequest[]>(initialRequests);
-    const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
+    const [feed, setFeed] = useState<FeedState>(() => ({
+        requests: initialRequests,
+        historyCursor: initialCursor,
+    }));
     const [freshIds, setFreshIds] = useState<ReadonlySet<number>>(
         () => new Set(),
     );
@@ -123,47 +111,48 @@ export function useLiveRequests({
     );
     const transport: LiveTransport = socketConnected ? 'websocket' : 'polling';
 
-    const fetchNewer = useEffectEvent(async () => {
-        const newest = requests.length
-            ? Math.max(...requests.map(timestampOf))
-            : null;
+    const fetchNewer = useEffectEvent(async (isStale: () => boolean) => {
+        const newestHeld = feed.requests[0];
+        let newer: NewerRequests;
 
-        const response = await get(
-            newest === null
-                ? feedUrl
-                : withQuery(feedUrl, { since: Math.floor(newest / 1000) }),
-        );
+        if (newestHeld === undefined) {
+            const page = await get(feedUrl);
 
-        const known = new Set(requests.map((request) => request.id));
-        const arrived = response.requests.filter(
-            (request) => !known.has(request.id),
-        );
+            newer = { requests: page.requests, continuesAt: page.next_cursor };
+        } else {
+            const since = Math.floor(timestampOf(newestHeld) / 1000);
 
-        if (arrived.length === 0) {
+            newer = await walkNewer(
+                (cursor) =>
+                    get(
+                        withQuery(
+                            feedUrl,
+                            cursor === null ? { since } : { since, cursor },
+                        ),
+                    ),
+                newestHeld,
+            );
+        }
+
+        // Paused or remounted while the pages loaded: the next refresh
+        // starts again from the rows still held.
+        if (isStale()) {
             return;
         }
 
-        if (known.size + arrived.length > MAX_ROWS) {
-            // Older rows are about to be dropped, so paging on from the
-            // oldest one we held would leave a gap.
-            setNextCursor(null);
+        const known = new Set(feed.requests.map((request) => request.id));
+        const arrivedIds = newer.requests
+            .filter((request) => !known.has(request.id))
+            .map((request) => request.id);
+
+        setFeed((current) => withNewer(current, newer));
+
+        if (arrivedIds.length === 0) {
+            return;
         }
-
-        setRequests((current) => {
-            const ids = new Set(current.map((request) => request.id));
-
-            return [
-                ...arrived.filter((request) => !ids.has(request.id)),
-                ...current,
-            ]
-                .sort(newestFirst)
-                .slice(0, MAX_ROWS);
-        });
 
         // Each arrival keeps its highlight for the full period, even when
         // the next batch lands before it has faded.
-        const arrivedIds = arrived.map((request) => request.id);
-
         setFreshIds((current) => new Set([...current, ...arrivedIds]));
         setTimeout(
             () =>
@@ -216,7 +205,7 @@ export function useLiveRequests({
             inFlight = true;
             lastRunAt = Date.now();
 
-            fetchNewer()
+            fetchNewer(() => disposed)
                 .then(() => setFailing(false))
                 .catch(() => setFailing(true))
                 .finally(() => {
@@ -259,28 +248,18 @@ export function useLiveRequests({
     }, [paused, projectId]);
 
     const loadOlder = async () => {
-        if (!nextCursor || loadingOlder) {
+        const cursor = feed.historyCursor;
+
+        if (cursor === null || loadingOlder) {
             return;
         }
 
         setLoadingOlder(true);
 
         try {
-            const response = await get(
-                withQuery(feedUrl, { cursor: nextCursor }),
-            );
+            const page = await get(withQuery(feedUrl, { cursor }));
 
-            setRequests((current) => {
-                const ids = new Set(current.map((request) => request.id));
-
-                return [
-                    ...current,
-                    ...response.requests.filter(
-                        (request) => !ids.has(request.id),
-                    ),
-                ].sort(newestFirst);
-            });
-            setNextCursor(response.next_cursor ?? null);
+            setFeed((current) => withOlder(current, page, cursor));
             setFailing(false);
         } catch {
             setFailing(true);
@@ -290,9 +269,9 @@ export function useLiveRequests({
     };
 
     return {
-        requests,
+        requests: feed.requests,
         freshIds,
-        nextCursor,
+        canLoadOlder: feed.historyCursor !== null,
         loadOlder,
         loadingOlder,
         paused,

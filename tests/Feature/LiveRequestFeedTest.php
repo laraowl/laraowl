@@ -254,7 +254,86 @@ test('polling since a moment returns the newer requests and a short look back', 
         ->assertJsonCount(2, 'requests')
         ->assertJsonPath('requests.0.path', '/new')
         ->assertJsonPath('requests.1.path', '/late-commit')
-        ->assertJsonMissingPath('next_cursor');
+        ->assertJsonPath('next_cursor', null);
+});
+
+test('a burst bigger than one poll comes back over several pages without gaps or repeats', function (int $rowsPerSecond) {
+    [$user, $team, $project] = liveFeedTenant();
+
+    $seen = now()->subMinutes(5)->startOfSecond();
+    $burst = RequestFeedService::NEWER_PAGE_SIZE + 50;
+
+    // The newest row the client holds, and one from before the look back.
+    liveFeedRequest($project, ['url' => 'https://shop.test/held'], $seen);
+    liveFeedRequest($project, ['url' => 'https://shop.test/long-ago'], $seen->copy()->subSeconds(RequestFeedService::LOOKBACK_SECONDS + 20));
+
+    // Rows sharing a second straddle the page boundary, so the cursor has to
+    // break ties on the id.
+    foreach (range(1, $burst) as $i) {
+        liveFeedRequest($project, ['url' => "https://shop.test/burst/{$i}"], $seen->copy()->addSeconds(1 + intdiv($i - 1, $rowsPerSecond)));
+    }
+
+    $pages = [];
+    $cursor = null;
+
+    do {
+        $response = $this->actingAs($user)
+            ->getJson(liveFeedUrl('requests.live.feed', $team, $project, array_filter([
+                'since' => $seen->getTimestamp(),
+                'cursor' => $cursor,
+            ])))
+            ->assertOk();
+
+        $pages[] = $response->json('requests');
+        $cursor = $response->json('next_cursor');
+    } while ($cursor !== null && count($pages) < 10);
+
+    $ids = collect($pages)->flatten(1)->pluck('id');
+
+    $expected = Record::where('project_id', $project->id)
+        ->where('created_at', '>=', $seen->copy()->subSeconds(RequestFeedService::LOOKBACK_SECONDS))
+        ->orderByDesc('created_at')
+        ->orderByDesc('id')
+        ->pluck('id');
+
+    expect($pages)->toHaveCount(2)
+        ->and($pages[0])->toHaveCount(RequestFeedService::NEWER_PAGE_SIZE)
+        ->and($ids->duplicates())->toBeEmpty()
+        ->and($ids)->toHaveCount($burst + 1)
+        ->and($ids->all())->toBe($expected->all());
+})->with([
+    'a few rows per second' => [70],
+    'all in the same second' => [1_000],
+]);
+
+test('a poll cursor carries on into older history', function () {
+    [$user, $team, $project] = liveFeedTenant();
+
+    $seen = now()->subMinutes(5)->startOfSecond();
+
+    // Older than the look back, so only history reaches these.
+    foreach (range(1, 5) as $i) {
+        liveFeedRequest($project, ['url' => "https://shop.test/older/{$i}"], $seen->copy()->subMinute());
+    }
+
+    foreach (range(1, RequestFeedService::NEWER_PAGE_SIZE + 10) as $i) {
+        liveFeedRequest($project, ['url' => "https://shop.test/burst/{$i}"], $seen->copy()->addSecond());
+    }
+
+    $poll = $this->actingAs($user)
+        ->getJson(liveFeedUrl('requests.live.feed', $team, $project, ['since' => $seen->getTimestamp()]))
+        ->assertJsonCount(RequestFeedService::NEWER_PAGE_SIZE, 'requests');
+
+    $history = $this->actingAs($user)
+        ->getJson(liveFeedUrl('requests.live.feed', $team, $project, ['cursor' => $poll->json('next_cursor')]))
+        ->assertJsonCount(15, 'requests')
+        ->assertJsonPath('next_cursor', null);
+
+    $ids = collect($poll->json('requests'))->merge($history->json('requests'))->pluck('id');
+
+    expect($ids->all())->toBe(
+        Record::where('project_id', $project->id)->orderByDesc('created_at')->orderByDesc('id')->pluck('id')->all()
+    );
 });
 
 test('polling respects the active filters', function () {
