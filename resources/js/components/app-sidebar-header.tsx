@@ -14,7 +14,7 @@ export function AppSidebarHeader({
 }: {
     breadcrumbs?: BreadcrumbItemType[];
 }) {
-    const { props }: any = usePage();
+    const { props, component }: any = usePage();
     const breadcrumbs =
         providedBreadcrumbs && providedBreadcrumbs.length > 0
             ? providedBreadcrumbs
@@ -34,7 +34,9 @@ export function AppSidebarHeader({
                 <Breadcrumbs breadcrumbs={breadcrumbs} />
             </div>
             <div className="flex items-center gap-4">
-                <TimeFilter />
+                {!['dashboard/insights', 'dashboard/explore'].includes(
+                    component,
+                ) && <TimeFilter />}
             </div>
         </header>
     );

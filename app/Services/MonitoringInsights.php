@@ -4,10 +4,59 @@ namespace App\Services;
 
 use App\Models\Project;
 use App\Models\Record;
+use Illuminate\Support\Facades\DB;
 
 final class MonitoringInsights
 {
     private const STAGES = ['bootstrap', 'before_middleware', 'action', 'render', 'after_middleware', 'sending', 'terminating'];
+
+    public function history(Project $project, int $hours): array
+    {
+        $end = now()->startOfHour();
+        $range = [$end->copy()->subHours($hours - 1), $end];
+        $base = DB::table('record_group_rollups')->where('project_id', $project->id)
+            ->where('type', 'request')->whereBetween('bucket', $range);
+        $metrics = 'SUM(count) AS requests, SUM(server_error_count) AS errors, SUM(sum_duration) AS duration_total, SUM(count_duration) AS timed, MAX(max_duration) AS peak';
+        $format = static fn ($row) => [
+            'requests' => (int) $row->requests, 'errors' => (int) $row->errors,
+            'mean_ms' => $row->timed ? round($row->duration_total / $row->timed / 1000, 2) : null,
+            'max_ms' => $row->peak === null ? null : round($row->peak / 1000, 2),
+        ];
+
+        return [
+            'since' => $range[0]->toIso8601String(),
+            'totals' => $format(DB::table('record_rollups')->where('project_id', $project->id)
+                ->where('type', 'request')->whereBetween('bucket', [$range[0], now()])
+                ->selectRaw($metrics)->first()),
+            'routes' => $base->select('label', 'sublabel')->selectRaw($metrics)
+                ->groupBy('label', 'sublabel')->orderByDesc('requests')->orderBy('label')->orderBy('sublabel')
+                ->limit(25)->get()->map(fn ($row) => ['endpoint' => trim($row->label.' '.$row->sublabel)] + $format($row))->all(),
+        ];
+    }
+
+    public function backlog(Project $project): array
+    {
+        $record = $project->records()->where('type', 'queue-depth')->latest('created_at')->latest('id')->first();
+        $snapshot = $record?->payload['payload'] ?? [];
+        $queues = $snapshot['queues'] ?? [];
+        if (! is_array($queues)) {
+            return [];
+        }
+        $timestamp = $record?->payload['timestamp'] ?? null;
+        $time = is_numeric($timestamp) ? (float) $timestamp : $record?->created_at?->timestamp;
+        $rows = [];
+        foreach (array_slice($queues, 0, 100) as $queue) {
+            if (! is_array($queue)) {
+                continue;
+            }
+            $rows[] = ['connection' => $this->label($snapshot['connection'] ?? ''), 'queue' => $this->label($queue['queue'] ?? ''),
+                'pending' => is_numeric($queue['pending'] ?? null) ? (int) $queue['pending'] : null,
+                'total' => is_numeric($queue['total'] ?? null) ? (int) $queue['total'] : null,
+                'time' => $time, 'status' => ! is_numeric($queue['total'] ?? null) ? 'Unavailable' : ($time < now()->timestamp - 120 ? 'Stale' : 'Current')];
+        }
+
+        return $rows;
+    }
 
     public function report(Project $project, ?string $trace = null, bool $includeTrace = true): array
     {

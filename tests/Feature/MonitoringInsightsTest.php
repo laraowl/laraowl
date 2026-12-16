@@ -4,6 +4,7 @@ use App\Http\Middleware\SetTeamUrlDefaults;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\IngestService;
+use App\Services\IntegrationService;
 use App\Services\MonitoringInsights;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -44,13 +45,14 @@ test('health combines stage timing, scores, deployments, worker trends and queue
     $this->get($url)->assertRedirect(route('login'));
     $this->actingAs($user)->get($url)->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
         ->component('dashboard/insights')
-        ->where('score', 82)
-        ->where('sections.endpoints.0.action', 10)
-        ->where('sections.queues.0.wait_p95_ms', 1000)
-        ->where('sections.queues.0.failed', 1)
-        ->where('sections.releases.0.errors', 1)
-        ->where('sections.memory.0.growth_mib', 10)
-        ->where('sections.anomalies.0.recent_ms', 900));
+        ->where('history.totals.errors', 1)
+        ->where('report.score', 82)
+        ->where('report.sections.endpoints.0.action', 10)
+        ->where('report.sections.queues.0.wait_p95_ms', 1000)
+        ->where('report.sections.queues.0.failed', 1)
+        ->where('report.sections.releases.0.errors', 1)
+        ->where('report.sections.memory.0.growth_mib', 10)
+        ->where('report.sections.anomalies.0.recent_ms', 900));
 });
 
 test('scanner logs a latency change once per project in the cooldown', function () {
@@ -60,6 +62,13 @@ test('scanner logs a latency change once per project in the cooldown', function 
         ...array_fill(0, 20, $request + ['duration' => 30000]),
         ...array_fill(0, 10, $request + ['duration' => 500000]),
     ]);
+    $rule = $project->alertRules()->create(['name' => 'Latency', 'event_type' => 'performance_anomaly', 'is_enabled' => true, 'settings' => []]);
+    foreach ([$project, Project::factory()->create()] as $owner) {
+        $integration = $owner->integrations()->create(['name' => 'Test', 'type' => 'slack', 'data' => [], 'is_enabled' => true]);
+        $rule->integrations()->attach($integration);
+    }
+    $this->mock(IntegrationService::class)->shouldReceive('send')->once()
+        ->withArgs(fn ($integration) => $integration->project_id === $project->id)->andReturn(true);
     Log::spy();
     $this->artisan('laraowl:scan-anomalies')->assertSuccessful();
     $this->artisan('laraowl:scan-anomalies')->assertSuccessful();
@@ -76,4 +85,25 @@ test('a guest request clears team and project URL defaults on the same worker', 
     expect(url()->getDefaultParameters()['project'])->toBe($project->slug);
     $middleware->handle(Request::create('/'), fn () => response('ok'));
     expect(url()->getDefaultParameters())->toMatchArray(['team' => null, 'current_team' => null, 'project' => null]);
+});
+
+test('history includes more than the latest sample and queue snapshots stay scoped', function () {
+    $project = Project::factory()->create();
+    $service = app(MonitoringInsights::class);
+    $ingest = app(IngestService::class);
+    $event = ['t' => 'request', 'method' => 'GET', 'route_path' => '/history', 'duration' => 20000, 'status_code' => 200];
+    $this->travelTo(now()->startOfHour()->addMinutes(10));
+    $ingest->ingest($project, array_fill(0, 2001, $event));
+    $this->travel(2)->hours();
+    $snapshot = ['t' => 'queue-depth', 'timestamp' => now()->timestamp, 'payload' => ['connection' => 'redis', 'queues' => [['queue' => 'jobs', 'total' => 8, 'pending' => 3]]]];
+    $ingest->ingest($project, [$event, $snapshot]);
+    $other = Project::factory()->create();
+    $ingest->ingest($other, [$event]);
+    expect($service->history($project, 24)['routes'][0]['requests'])->toBe(2002)
+        ->and($service->history($project, 1)['totals']['requests'])->toBe(1)
+        ->and($service->backlog($other))->toBeEmpty()
+        ->and($service->backlog($project)[0])->toMatchArray(['total' => 8, 'pending' => 3, 'status' => 'Current']);
+    expect($service->history($project, 24)['totals'])->toEqual(['requests' => 2002, 'errors' => 0, 'mean_ms' => 20, 'max_ms' => 20]);
+    $this->travel(3)->minutes();
+    expect($service->backlog($project)[0]['status'])->toBe('Stale');
 });

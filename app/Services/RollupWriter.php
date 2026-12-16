@@ -422,6 +422,9 @@ class RollupWriter
      */
     public function messageFor(string $type, array $payload): ?string
     {
+        if ($type === 'custom-event') {
+            return is_string($payload['name'] ?? null) ? mb_substr($payload['name'], 0, 120) : null;
+        }
         $message = $payload['message'] ?? null;
         $message = is_string($message) ? $message : '';
 

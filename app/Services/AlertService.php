@@ -7,6 +7,7 @@ use App\Models\Issue;
 use App\Models\Project;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class AlertService
 {
@@ -42,6 +43,19 @@ class AlertService
         }
     }
 
+    public function notifyAnomaly(Project $project, string $kind, string $subject, array $finding): void
+    {
+        $rules = $project->alertRules()->where('event_type', 'performance_anomaly')
+            ->where('is_enabled', true)
+            ->with(['integrations' => fn ($query) => $query->where('integrations.project_id', $project->id)])
+            ->get();
+
+        $title = $kind === 'memory' ? 'Possible worker memory leak' : 'Latency anomaly';
+        foreach ($rules as $rule) {
+            $this->dispatchAlert($rule, $title, $subject, ['Project' => $project->name] + $finding, $project->dashboardUrl());
+        }
+    }
+
     /**
      * Notify about a slow performance issue occurrence.
      *
@@ -74,7 +88,7 @@ class AlertService
         $rules = $project->alertRules()
             ->where('event_type', 'uptime_down')
             ->where('is_enabled', true)
-            ->with('integrations')
+            ->with(['integrations' => fn ($q) => $q->where('integrations.project_id', $project->id)])
             ->get();
 
         $title = '🚨 Uptime Alert: Site is DOWN!';
@@ -100,7 +114,7 @@ class AlertService
         $rules = $project->alertRules()
             ->where('event_type', 'heartbeat_failed')
             ->where('is_enabled', true)
-            ->with('integrations')
+            ->with(['integrations' => fn ($q) => $q->where('integrations.project_id', $project->id)])
             ->get();
 
         $title = '💓 Heartbeat Failure: '.$heartbeat->name;
@@ -124,7 +138,7 @@ class AlertService
         $rules = $project->alertRules()
             ->where('event_type', 'error_spike')
             ->where('is_enabled', true)
-            ->with('integrations')
+            ->with(['integrations' => fn ($q) => $q->where('integrations.project_id', $project->id)])
             ->get();
 
         $title = '🔥 Error Spike Detected!';
@@ -152,7 +166,7 @@ class AlertService
         $rules = $project->alertRules()
             ->where('event_type', $eventType)
             ->where('is_enabled', true)
-            ->with('integrations')
+            ->with(['integrations' => fn ($q) => $q->where('integrations.project_id', $project->id)])
             ->get();
 
         if ($rules->isEmpty()) {
@@ -229,16 +243,17 @@ class AlertService
         $cacheKey = "alert_rule_{$rule->id}_{$errorHash}";
 
         $lastSentKey = "{$cacheKey}_last_sent";
-        if ($throttlePeriod > 0 && Cache::has($lastSentKey)) {
+        if ($throttlePeriod > 0 && ! Cache::add($lastSentKey, true, now()->addSeconds($throttlePeriod))) {
             return;
         }
 
-        if ($throttlePeriod > 0) {
-            Cache::put($lastSentKey, true, now()->addSeconds($throttlePeriod));
-        }
+        DB::table('project_notices')->insert([
+            'project_id' => $rule->project_id, 'title' => mb_substr($title, 0, 300),
+            'message' => mb_substr($message, 0, 1000), 'created_at' => now(),
+        ]);
 
         foreach ($rule->integrations as $integration) {
-            if (! $integration->is_enabled) {
+            if ($integration->project_id !== $rule->project_id || ! $integration->is_enabled) {
                 continue;
             }
             $this->integrationService->send($integration, $title, $message, $fields, $url);

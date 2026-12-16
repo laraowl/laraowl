@@ -7,6 +7,7 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('projects:check-health')
@@ -14,6 +15,8 @@ Schedule::command('projects:check-health')
     ->withoutOverlapping(5)
     ->runInBackground();
 Schedule::command('model:prune')->daily();
+Schedule::call(fn () => DB::table('project_notices')
+    ->where('created_at', '<', now()->subDays(30))->delete())->daily();
 Schedule::command('laraowl:update --check')->daily();
 
 $connection = config('queue.default');

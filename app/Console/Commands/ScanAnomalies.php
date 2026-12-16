@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Project;
+use App\Services\AlertService;
 use App\Services\MonitoringInsights;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -12,11 +13,11 @@ final class ScanAnomalies extends Command
 {
     protected $signature = 'laraowl:scan-anomalies';
 
-    protected $description = 'Log latency and worker memory anomalies for recently active projects';
+    protected $description = 'Log and notify on latency and worker memory anomalies for recently active projects';
 
-    public function handle(MonitoringInsights $insights): int
+    public function handle(MonitoringInsights $insights, AlertService $alerts): int
     {
-        $projects = Project::query()->select('id')->whereHas('records', fn ($q) => $q
+        $projects = Project::query()->whereHas('records', fn ($q) => $q
             ->where('type', 'request')->where('created_at', '>=', now()->subMinutes(5)));
 
         foreach ($projects->lazyById(50) as $project) {
@@ -30,6 +31,7 @@ final class ScanAnomalies extends Command
                             'kind' => $kind,
                             'finding' => $finding,
                         ]);
+                        $alerts->notifyAnomaly($project, $kind, $finding[$key], $finding);
                     }
                 }
             }

@@ -49,14 +49,29 @@ services:
     <<: *worker
     command: ["php", "artisan", "horizon"]
     stop_grace_period: 90s
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
 
   schedule-worker:
     <<: *worker
     command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(str_contains(file_get_contents('/proc/1/cmdline'), 'schedule:work') ? 0 : 1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   reverb:
     <<: *worker
     command: ["php", "artisan", "reverb:start"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', (int) (getenv('REVERB_SERVER_PORT') ?: 8080)) ? 0 : 1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   caddy:
     build:

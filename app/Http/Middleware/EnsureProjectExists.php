@@ -36,6 +36,8 @@ class EnsureProjectExists
             ? $projectParam
             : $currentTeam->projects()->where('slug', $projectParam)->first();
 
+        abort_if($project && $project->team_id !== $currentTeam->id, 404);
+
         if ($project) {
             // Share with controllers via request attributes
             $request->attributes->set('current_project', $project);

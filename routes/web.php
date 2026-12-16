@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Projects\AlertRuleController;
+use App\Http\Controllers\Projects\ExploreController;
 use App\Http\Controllers\Projects\FirewallController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
@@ -47,6 +48,12 @@ Route::prefix('{current_team}/{project}')
         Route::get('dashboard', [RecordController::class, 'index'])->name('dashboard');
 
         Route::get('insights', InsightsController::class)->name('insights');
+
+        Route::get('search', [ExploreController::class, 'search'])->name('project.search');
+        Route::get('storage', [ExploreController::class, 'storage'])->name('project.storage');
+        Route::get('events', [ExploreController::class, 'events'])->name('project.events');
+        Route::get('inbox', [ExploreController::class, 'inbox'])->name('project.inbox');
+        Route::patch('inbox/{notice}', [ExploreController::class, 'read'])->whereNumber('notice')->name('project.inbox.read');
 
         // Issues
         Route::get('issues', [IssueController::class, 'index'])->name('issues');
