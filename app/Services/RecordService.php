@@ -11,16 +11,55 @@ use App\Models\RecordRollup;
 use App\Models\RecordUserBucket;
 use Carbon\Carbon;
 use Cron\CronExpression;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Predis\Connection\ConnectionException;
 
 class RecordService
 {
+    public function dashboard(Project $project, string $period, ?string $from = null, ?string $to = null): array
+    {
+        $build = fn () => $this->getDashboardStats($project, $period, $from, $to) + [
+            'stats' => $this->getQuickStats($project, $period, $from, $to),
+        ];
+
+        $ttl = (int) config('laraowl.dashboard_cache_seconds', 0);
+        if ($ttl <= 0 || $from !== null || $to !== null || ! in_array($period, ['1h', '24h', '7d', '14d', '30d'], true)) {
+            return $build();
+        }
+
+        $key = "laraowl:dashboard:v1:{$project->team_id}:{$project->id}:{$period}";
+        $result = null;
+        try {
+            $cache = Cache::store(config('laraowl.dashboard_cache_store', 'redis'));
+            if (($hit = $cache->get($key)) !== null) {
+                return $hit;
+            }
+
+            $lock = $cache->lock($key.':refresh', 30);
+            $lock->betweenBlockedAttemptsSleepFor(30);
+
+            return $lock->block(5, function () use ($cache, $key, $ttl, $build, &$result) {
+                $result = $cache->get($key);
+                if ($result === null) {
+                    $result = $build();
+                    $cache->put($key, $result, $ttl);
+                }
+
+                return $result;
+            });
+        } catch (\RedisException|ConnectionException|LockTimeoutException $e) {
+            return $result ?? $build();
+        }
+    }
+
     /**
      * Get aggregated stats for various record types.
      */
@@ -99,8 +138,11 @@ class RecordService
         $impactedUsers = $this->topUsers($project, 'exception', 'error_count', $period, $from, $to);
         $activeUsers = $this->topUsers($project, 'request', 'request_count', $period, $from, $to);
 
-        $this->enrichUserRows($project, $impactedUsers);
-        $this->enrichUserRows($project, $activeUsers);
+        $authCount = (int) ($activeUsers->first()?->distinct_total ?? 0);
+        $activeUsers->each(function ($row) {
+            unset($row->distinct_total);
+        });
+        $this->enrichUserRows($project, $impactedUsers->concat($activeUsers));
 
         return [
             'total_requests' => (int) $requestStats->total,
@@ -145,7 +187,7 @@ class RecordService
             ],
             'impacted_users' => $impactedUsers,
             'active_users' => $activeUsers,
-            'auth_users_count' => $this->distinctUsers($project, 'request', $period, $from, $to),
+            'auth_users_count' => $authCount,
             'guest_users_count' => (int) $requestStats->total - (int) $requestStats->authed,
             'period' => $period,
             'uptime_status' => [
@@ -801,12 +843,15 @@ class RecordService
         $userBucket = $groupsByMinute ? $this->col('bucket') : $bucket;
 
         $activeUsers = RecordUserBucket::query()
+            // The unique key covers the full hourly count without reading user payloads.
+            ->when(DB::connection()->getDriverName() === 'mysql', fn ($query) => $query->forceIndex('record_user_buckets_unique'))
             ->where('project_id', $project->id)
             ->where('type', $type)
             ->forPeriod($period, $from, $to)
             ->select([
                 DB::raw("{$userBucket} as slot"),
-                DB::raw('COUNT(DISTINCT '.$this->col('user_key').') as active_users'),
+                // One row per project, type, hour and user. Longer slots can repeat users.
+                DB::raw($groupsByMinute ? 'COUNT(*) as active_users' : 'COUNT(DISTINCT '.$this->col('user_key').') as active_users'),
             ])
             ->groupBy('slot')
             ->get()
@@ -816,7 +861,7 @@ class RecordService
 
         $results = $results->mapWithKeys(function ($row) use ($activeUsers, $groupsByMinute) {
             $key = $this->seriesKey($row->minute, $groupsByMinute);
-            $userSlot = $groupsByMinute ? Carbon::parse($row->minute)->format('Y-m-d H') : $row->minute;
+            $userSlot = $groupsByMinute ? substr($row->minute, 0, 13) : $row->minute;
             $authed = (int) $row->authed;
 
             return [$key => [
@@ -844,7 +889,8 @@ class RecordService
      */
     private function seriesKey(string $value, bool $groupedByMinute): string
     {
-        return $groupedByMinute ? Carbon::parse($value)->format('H:i') : $value;
+        // Minute buckets are stored as SQL timestamps (YYYY-MM-DD HH:MM:SS).
+        return $groupedByMinute ? substr($value, 11, 5) : $value;
     }
 
     /**
@@ -875,8 +921,9 @@ class RecordService
             default => 'H:i',
         };
 
-        for ($i = $iterations - 1; $i >= 0; $i--) {
-            $time = (clone $now)->sub($unit, $i);
+        $step = new \DateInterval($unit === 'day' ? 'P1D' : 'PT1M');
+        $time = $now->copy()->sub($unit, $iterations - 1)->toDateTimeImmutable();
+        for ($i = 0; $i < $iterations; $i++, $time = $time->add($step)) {
             $key = $time->format($dateFormat);
 
             if ($results->has($key)) {
@@ -961,10 +1008,16 @@ class RecordService
 
         $details = [];
 
-        $project->records()
+        $userId = $this->jsonText('id');
+        $ranked = $project->records()
             ->ofType('user')
-            ->whereIn(DB::raw($this->jsonText('id')), $ids->all())
-            ->latest()
+            ->whereIn(DB::raw($userId), $ids->all())
+            ->select('id')
+            ->selectRaw("ROW_NUMBER() OVER (PARTITION BY {$userId} ORDER BY created_at DESC, id DESC) AS profile_rank");
+
+        Record::query()
+            ->whereIn('id', DB::query()->fromSub($ranked->toBase(), 'profiles')
+                ->select('id')->where('profile_rank', 1))
             ->get(['payload'])
             ->each(function ($record) use (&$details): void {
                 $payload = $record->payload;
@@ -1348,7 +1401,8 @@ class RecordService
      */
     protected function topUsers(Project $project, string $type, string $countAlias, ?string $period = null, ?string $from = null, ?string $to = null)
     {
-        return RecordUserBucket::query()
+        $mysql = DB::connection()->getDriverName() === 'mysql';
+        $users = RecordUserBucket::query()
             ->where('project_id', $project->id)
             ->where('type', $type)
             ->forPeriod($period, $from, $to)
@@ -1359,8 +1413,17 @@ class RecordService
                 DB::raw('SUM('.$this->col('count').') as '.$countAlias),
                 DB::raw('MAX('.$this->col('bucket').') as last_seen'),
             ])
-            ->groupBy('user_key')
+            ->groupBy('user_key');
+
+        if ($mysql) {
+            // Group first so MySQL can stream the aggregation before ranking the smaller result.
+            $users = RecordUserBucket::query()->fromSub($users->toBase(), 'totals')->select('totals.*');
+        }
+
+        return $users
+            ->when($type === 'request', fn ($query) => $query->selectRaw('COUNT(*) OVER () as distinct_total'))
             ->orderByDesc($countAlias)
+            ->when($mysql, fn ($query) => $query->orderByRaw('CAST(user_id AS BINARY)'), fn ($query) => $query->orderBy('user_key'))
             ->limit(5)
             ->get();
     }

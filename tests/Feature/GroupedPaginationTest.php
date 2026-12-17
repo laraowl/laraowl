@@ -21,7 +21,7 @@ function queriesDuring(Closure $callback): array
     $queries = [];
 
     DB::listen(function ($query) use (&$queries) {
-        $queries[] = $query->sql;
+        $queries[] = str_replace('`', '"', $query->sql);
     });
 
     $callback();

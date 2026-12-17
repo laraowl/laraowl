@@ -1,151 +1,132 @@
 name: laraowl
-services:
 
+x-build: &build
+  context: .
+  dockerfile: docker/Dockerfile
+  args:
+    - VITE_APP_NAME
+    - VITE_REVERB_APP_KEY
+    - VITE_REVERB_HOST
+    - VITE_REVERB_PORT
+    - VITE_REVERB_SCHEME
+
+x-app: &app
+  image: laraowl:${APP_VERSION:-latest}-classic
+  restart: unless-stopped
+  env_file: .env
+  networks: [laraowl-network]
+  volumes:
+    - storage:/usr/share/caddy/html/storage
+
+x-worker: &worker
+  <<: *app
+  environment:
+    IS_WORKER: "true"
+  depends_on:
+    app:
+      condition: service_healthy
+
+services:
   app:
+    <<: *app
     build:
-      context: .
-      dockerfile: docker/Dockerfile
-    image: laraowl:${APP_VERSION:-latest}
-    restart: unless-stopped
+      <<: *build
+      target: classic
+    environment:
+      LARAOWL_TRUSTED_PROXY: "*"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    env_file:
-      - .env
-    networks:
-      - laraowl-network
-    volumes:
-      - storage:/usr/share/caddy/html/storage:rw
-      - public:/usr/share/caddy/html/public:rw
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
 
   horizon:
-    image: laraowl:${APP_VERSION:-latest}
-    restart: unless-stopped
-    command: php artisan horizon
-    environment:
-      IS_WORKER: "true"
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - laraowl-network
-    volumes:
-      - storage:/usr/share/caddy/html/storage:rw
-      - public:/usr/share/caddy/html/public:rw
+    <<: *worker
+    command: ["php", "artisan", "horizon"]
+    stop_grace_period: 90s
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
 
   schedule-worker:
-    image: laraowl:${APP_VERSION:-latest}
-    restart: unless-stopped
-    command: php artisan schedule:work
-    environment:
-      IS_WORKER: "true"
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - laraowl-network
-    volumes:
-      - storage:/usr/share/caddy/html/storage:rw
-      - public:/usr/share/caddy/html/public:rw
+    <<: *worker
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(str_contains(file_get_contents('/proc/1/cmdline'), 'schedule:work') ? 0 : 1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   reverb:
-    image: laraowl:${APP_VERSION:-latest}
-    restart: unless-stopped
-    command: php artisan reverb:start
-    environment:
-      IS_WORKER: "true"
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      horizon:
-        condition: service_started
-    networks:
-      - laraowl-network
+    <<: *worker
+    command: ["php", "artisan", "reverb:start"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', (int) (getenv('REVERB_SERVER_PORT') ?: 8080)) ? 0 : 1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   caddy:
-    image: caddy:2-alpine
+    build:
+      <<: *build
+      target: edge
     restart: unless-stopped
     depends_on:
       app:
-        condition: service_started
+        condition: service_healthy
     ports:
-      - 80:80
-      - 443:443
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      APP_HOSTNAME: ${APP_HOSTNAME:?Set APP_HOSTNAME}
     volumes:
-      - ./docker/Caddyfile:/etc/caddy/Caddyfile
-      - storage:/usr/share/caddy/html/storage:rw
-      - public:/usr/share/caddy/html/public:ro
+      - storage:/usr/share/caddy/html/storage:ro
       - caddy_data:/data
       - caddy_config:/config
-    env_file:
-      - .env
-    healthcheck:
-      test: ["CMD", "wget", "--no-check-certificate", "--quiet", "--spider", "https://localhost/"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    networks:
-      - laraowl-network
+    networks: [laraowl-network]
 
   db:
     image: postgres:17-alpine
-    restart: always
+    restart: unless-stopped
     volumes:
       - db-data:/var/lib/postgresql/data
     environment:
-      - POSTGRES_DB=${DB_DATABASE}
-      - POSTGRES_USER=${DB_USERNAME}
-      - POSTGRES_PASSWORD=${DB_PASSWORD}
-    env_file:
-      - .env
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}" ]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
       timeout: 5s
-      retries: 5
-    networks:
-      - laraowl-network
-
+      retries: 20
+    networks: [laraowl-network]
 
   redis:
-    image: bitnami/redis:latest
-    platform: linux/amd64
-    restart: always
+    image: redis:7.4-alpine
+    restart: unless-stopped
     volumes:
-      - redis-data:/bitnami/redis/data
+      - redis-data:/data
     environment:
-      - ALLOW_EMPTY_PASSWORD=no
-      - REDIS_PASSWORD=${REDIS_PASSWORD}
-      - REDIS_DISABLE_COMMANDS=FLUSHDB,FLUSHALL
-    env_file:
-      - .env
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command: ["sh", "-ec", "exec /usr/local/bin/docker-entrypoint.sh redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
     healthcheck:
-      test: ["CMD-SHELL", "echo 'auth ${REDIS_PASSWORD}\nping' | redis-cli | grep PONG"]
-      interval: 10s
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
       timeout: 5s
-      retries: 5
-    networks:
-      - laraowl-network
+      retries: 12
+    networks: [laraowl-network]
 
 volumes:
   db-data:
   redis-data:
   storage:
-  public:
   caddy_data:
   caddy_config:
 

@@ -160,18 +160,17 @@ Choose one of the following methods to install the LaraOwl server:
 
 ### Docker
 
-This project comes with a custom `Dockerfile` and `docker-compose.yml` for easy deployment. To get started:
-
+Docker runs **FrankenPHP Classic** with PHP 8.4. PostgreSQL is the default database. See the [deployment guide](docker/README.md) for MySQL and upgrade instructions.
 
 #### Changes in `.env` for docker configuration:
 
 First copy the production environment file:
 
 ```bash
-cp .env.prod .env
+cp -n .env.production.example .env
 ```
 
-Then update the following variables in `.env`:
+Generate a key once with `openssl rand -base64 32`. Set `APP_KEY=base64:<generated value>` in `.env`, replace the database and Redis passwords, then configure these public endpoints and Reverb credentials.
 
 ```dotenv
 APP_URL=https://your-production-domain.com
@@ -195,7 +194,7 @@ The server will be available at `https://your-production-domain.com`. Make sure 
 You can add a simple user through a tinker sessions with the following command:
 
 ```bash
-docker compose exec -ti app /bin/bash
+docker compose exec app sh
 ```
 
 Then run the following commands to start a tinker session:

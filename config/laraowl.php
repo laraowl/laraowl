@@ -1,6 +1,11 @@
 <?php
 
 return [
+    'scan_anomalies' => env('LARAOWL_SCAN_ANOMALIES', false),
+    'queue_warning_size' => (int) env('LARAOWL_QUEUE_WARNING_SIZE', 500),
+    'compress_ingest' => env('LARAOWL_COMPRESS_INGEST', true),
+    'dashboard_cache_seconds' => (int) env('LARAOWL_DASHBOARD_CACHE_SECONDS', 0),
+    'dashboard_cache_store' => env('LARAOWL_DASHBOARD_CACHE_STORE', 'redis'),
 
     /*
     |--------------------------------------------------------------------------

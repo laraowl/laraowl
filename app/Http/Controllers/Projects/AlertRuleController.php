@@ -7,6 +7,7 @@ use App\Models\AlertRule;
 use App\Models\Project;
 use App\Models\Team;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class AlertRuleController extends Controller
@@ -14,12 +15,13 @@ class AlertRuleController extends Controller
     public function index(Team $current_team, Project $project)
     {
         return Inertia::render('projects/alerts/index', [
-            'rules' => $project->alertRules()->with('integrations')->get(),
+            'rules' => $project->alertRules()->with(['integrations' => fn ($q) => $q->where('integrations.project_id', $project->id)])->get(),
             'integrations' => $project->integrations()->where('is_enabled', true)->get(),
             'event_types' => [
                 ['id' => 'new_exception', 'name' => 'New Exception', 'description' => 'Alert when a new type of exception is detected'],
                 ['id' => 'success_rate_drop', 'name' => 'Success Rate Drop', 'description' => 'Alert when success rate falls below a threshold'],
                 ['id' => 'high_latency', 'name' => 'High Latency', 'description' => 'Alert when average response time exceeds a threshold'],
+                ['id' => 'performance_anomaly', 'name' => 'Performance anomaly', 'description' => 'Latency changes or sustained worker memory growth'],
                 ['id' => 'daily_summary', 'name' => 'Daily Summary', 'description' => 'Send a summary of activity every 24 hours'],
             ],
         ]);
@@ -32,6 +34,7 @@ class AlertRuleController extends Controller
             'event_type' => 'required|string',
             'settings' => 'nullable|array',
             'integration_ids' => 'nullable|array',
+            'integration_ids.*' => ['integer', 'distinct', Rule::exists('integrations', 'id')->where('project_id', $project->id)],
         ]);
 
         try {
@@ -49,7 +52,7 @@ class AlertRuleController extends Controller
         } catch (\Exception $e) {
             \Log::error('Failed to save alert rule: '.$e->getMessage());
 
-            return back()->withErrors(['error' => 'Failed to save rule: '.$e->getMessage()]);
+            return back()->withErrors(['error' => 'Unable to save alert rule.']);
         }
     }
 
@@ -60,6 +63,7 @@ class AlertRuleController extends Controller
             'settings' => 'required|array',
             'is_enabled' => 'required|boolean',
             'integration_ids' => 'array',
+            'integration_ids.*' => ['integer', 'distinct', Rule::exists('integrations', 'id')->where('project_id', $project->id)],
         ]);
 
         $rule->update([
@@ -68,7 +72,7 @@ class AlertRuleController extends Controller
             'is_enabled' => $validated['is_enabled'],
         ]);
 
-        $rule->integrations()->sync($request->input('integration_ids', []));
+        $rule->integrations()->sync($validated['integration_ids'] ?? []);
 
         return back()->with('success', 'Alert rule updated successfully.');
     }

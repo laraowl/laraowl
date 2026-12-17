@@ -1,0 +1,128 @@
+name: FrankenPHP Classic integration
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sqlite3, pdo_sqlite, redis, gd, intl, pcntl
+          coverage: none
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer audit --locked --no-dev
+      - run: npm ci --ignore-scripts
+      - run: php artisan wayfinder:generate --with-form
+      - run: npx tsc --noEmit
+      - run: vendor/bin/pest
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          LARAOWL_UPDATE_CHECK: 'false'
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [pgsql, mysql]
+    env:
+      DATABASE: ${{ matrix.database }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Use an isolated Docker configuration for public images
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-public"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-public" >> "$GITHUB_ENV"
+      - name: Configure isolated services
+        run: |
+          cp .env.production.example .env
+          if [ "$DATABASE" = mysql ]; then
+            echo 'COMPOSE_FILE=docker-compose.yaml:docker-compose.mysql.yaml' >> "$GITHUB_ENV"
+            sed -i 's/^DB_PORT=.*/DB_PORT=3306/' .env
+          fi
+          sed -i "s/^DB_CONNECTION=.*/DB_CONNECTION=$DATABASE/
+                  s/^APP_HOSTNAME=.*/APP_HOSTNAME=localhost/
+                  s|^APP_URL=.*|APP_URL=https://localhost|
+                  s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|
+                  s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=$(openssl rand -hex 16)/
+                  s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 16)/" .env
+      - name: Validate Compose settings
+        run: |
+          docker compose config --quiet
+      - name: Build Classic and Caddy
+        run: |
+          for attempt in 1 2 3; do
+            if docker compose build app caddy 2>&1 | tee "$RUNNER_TEMP/build.log"; then exit 0; fi
+            grep -Eqi '429|too many requests' "$RUNNER_TEMP/build.log" || exit 1
+            sleep $((attempt * 20))
+          done
+          exit 1
+        shell: bash
+      - name: Start services
+        run: docker compose up -d --no-build --wait --wait-timeout 240
+      - name: Check Classic, database and queued ingestion
+        run: |
+          docker compose exec -T app frankenphp version
+          docker compose exec -T app php artisan migrate:status
+          for i in {1..20}; do
+            if docker compose exec -T app php artisan horizon:status; then break; fi
+            sleep 2
+          done
+          docker compose exec -T app php artisan horizon:status
+          docker compose exec -T app php artisan tinker --execute='throw_unless(config("database.default") === "'$DATABASE'"); $team = App\Models\Team::create(["name" => "CI"]); $team->projects()->create(["name" => "Probe", "api_token" => "ci-token"]);'
+          curl --retry 8 --retry-all-errors -kfsS https://localhost/up -o /dev/null
+          curl -kfsS https://localhost/login -o /tmp/login.html
+          grep -q 'build/assets' /tmp/login.html
+          curl -kfsS https://localhost/api/ingest \
+            -H 'Content-Type: application/json' -H 'X-Laraowl-Token: ci-token' \
+            -d '{"records":[{"t":"request","method":"GET","route_path":"/ci","trace_id":"probe","duration":20000,"status_code":200}]}' | grep 'Data ingested successfully'
+          docker compose exec -T app php artisan tinker --execute='retry(30, function () { throw_unless(App\Models\Record::where("trace_id", "probe")->count() === 1); }, 1000); echo "record verified";' | grep 'record verified'
+          curl -kfsS https://localhost/api/ingest \
+            -H 'Content-Type: application/json' -H 'X-Laraowl-Token: ci-token' \
+            -d '{"records":[{"t":"queue-depth","payload":{"connection":"redis","queues":[{"queue":"orders","total":12,"pending":9}]}}]}' | grep 'Data ingested successfully'
+          docker compose exec -T app php artisan tinker --execute='
+            retry(20, function () {
+              $project = App\Models\Project::firstOrFail();
+              $insights = app(App\Services\MonitoringInsights::class);
+              throw_unless($insights->history($project, 24)["totals"]["requests"] === 1);
+              throw_unless(data_get($insights->backlog($project), "0.pending") === 9);
+              throw_unless($insights->report($project, "probe")["sections"]["timeline"][0]["ms"] == 20);
+            }, 1000);
+            echo "insights verified";
+          ' | grep 'insights verified'
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Verify private Reverb delivery through Caddy
+        run: node .github/reverb-check.mjs
+      - if: failure()
+        run: docker compose logs --tail 80 app caddy horizon
+      - if: always()
+        run: docker compose down -v --remove-orphans
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [tests, compose]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Publish the verified version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=$(php -r 'require "app/Support/Version.php"; echo App\Support\Version::CURRENT;')
+          test "$GITHUB_REF_NAME" = "v$version"
+          grep -Fxq "# LaraOwl $GITHUB_REF_NAME" RELEASE_NOTES.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file RELEASE_NOTES.md

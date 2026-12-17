@@ -199,3 +199,46 @@ test('every additive column is a real column on the rollup table', function () {
         expect($rollup->getAttributes())->toHaveKey($column);
     }
 });
+
+test('bulk inserts keep order, rollup totals and threshold issue links across chunks', function () {
+    $project = Project::factory()->create();
+    $project->thresholds()->create(['type' => 'query', 'key' => 'select 1', 'value' => 10, 'is_enabled' => true]);
+    $rows = array_fill(0, 501, ['t' => 'query', 'sql' => 'select 1', 'duration' => 100]);
+    $rows[498]['duration'] = 11000;
+    $inserts = 0;
+    DB::listen(function ($query) use (&$inserts) {
+        if (preg_match('/^insert into [`"]records[`"]/i', $query->sql)) {
+            $inserts++;
+        }
+    });
+    ingestRecords($project, $rows);
+
+    $records = $project->records()->orderBy('id')->get();
+    expect($records)->toHaveCount(501)
+        ->and($inserts)->toBeLessThan(12)
+        ->and($records[498]->issue_id)->not->toBeNull()
+        ->and($records[499]->issue_id)->toBeNull()
+        ->and((int) $project->records()->count())->toBe(501)
+        ->and((int) RecordRollup::where('project_id', $project->id)->sum('count'))->toBe(501);
+});
+
+test('ordinary requests batch together and security findings stay on the correct request', function () {
+    $project = Project::factory()->create();
+    $inserts = 0;
+    DB::listen(function ($query) use (&$inserts) {
+        if (preg_match('/^insert into [`"]records[`"]/i', $query->sql)) {
+            $inserts++;
+        }
+    });
+    $rows = array_fill(0, 200, ['t' => 'request', 'status_code' => 200, 'ip' => '192.0.2.3']);
+    $rows[100]['headers'] = ['user-agent' => 'nikto'];
+    ingestRecords($project, $rows);
+
+    $records = $project->records()->orderBy('id')->get();
+    expect($records)->toHaveCount(200)
+        ->and($inserts)->toBe(3)
+        ->and($records->whereNotNull('issue_id'))->toHaveCount(1)
+        ->and($records[100]->issue_id)->not->toBeNull()
+        ->and($records[100]->payload['_security_score'])->toBe(40)
+        ->and((int) rollupFor($project, 'request')->count)->toBe(200);
+});

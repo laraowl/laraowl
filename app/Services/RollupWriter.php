@@ -163,6 +163,13 @@ class RollupWriter
             }
         }
 
+        // Acquire overlapping rollup keys in the same order across concurrent batches.
+        ksort($rollups, SORT_STRING);
+        ksort($groups, SORT_STRING);
+        ksort($userBuckets, SORT_STRING);
+        ksort($ipBuckets, SORT_STRING);
+        ksort($groupUsers, SORT_STRING);
+
         $this->upsertIncrement(
             'record_rollups',
             array_values($rollups),
@@ -415,6 +422,9 @@ class RollupWriter
      */
     public function messageFor(string $type, array $payload): ?string
     {
+        if ($type === 'custom-event') {
+            return is_string($payload['name'] ?? null) ? mb_substr($payload['name'], 0, 120) : null;
+        }
         $message = $payload['message'] ?? null;
         $message = is_string($message) ? $message : '';
 

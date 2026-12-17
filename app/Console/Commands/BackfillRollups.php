@@ -65,10 +65,14 @@ class BackfillRollups extends Command
     {
         $identifier = $this->option('project');
 
-        if ($identifier) {
+        if ($identifier !== null && $identifier !== '') {
+            $id = ctype_digit((string) $identifier)
+                ? filter_var(ltrim((string) $identifier, '0') ?: '0', FILTER_VALIDATE_INT)
+                : false;
+
             return Project::query()
-                ->where('id', $identifier)
-                ->orWhere('slug', $identifier)
+                ->where('slug', $identifier)
+                ->when($id !== false, fn (Builder $query) => $query->orWhere('id', $id))
                 ->get();
         }
 

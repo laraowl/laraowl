@@ -18,7 +18,8 @@ class IngestController extends Controller
         /** @var Project $project */
         $project = $request->attributes->get('project');
 
-        $data = $request->has('records') ? $request->input('records') : $request->all();
+        $input = $request->all();
+        $data = array_key_exists('records', $input) ? $input['records'] : $input;
 
         if (! is_array($data)) {
             return response()->json(['message' => 'Invalid payload structure.'], 422);
@@ -28,8 +29,8 @@ class IngestController extends Controller
         $records = isset($data[0]) ? $data : [$data];
 
         // Auto-update project URL if not set
-        if ($request->has('app_url') && ! $project->url) {
-            $project->update(['url' => $request->input('app_url')]);
+        if (! $project->url && isset($input['app_url'])) {
+            $project->update(['url' => $input['app_url']]);
         }
 
         ProcessIngestedRecords::dispatch($project, $records);

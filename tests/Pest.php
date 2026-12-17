@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -14,8 +15,11 @@ use Tests\TestCase;
 |
 */
 
+// InnoDB FULLTEXT cannot search inserts inside a test-wide transaction.
 pest()->extend(TestCase::class)
-    ->use(RefreshDatabase::class)
+    ->use(getenv('OWL_MYSQL_FULLTEXT_TESTS') === '1' && in_array(getenv('DB_CONNECTION'), ['mysql', 'mariadb'], true)
+        ? DatabaseTruncation::class
+        : RefreshDatabase::class)
     ->in('Feature');
 
 /*

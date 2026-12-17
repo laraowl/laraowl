@@ -2,6 +2,9 @@ import { Link, usePage } from '@inertiajs/react';
 
 import {
     LayoutGrid,
+    Inbox,
+    HardDrive,
+    Tags,
     AlertCircle,
     Activity,
     Repeat,
@@ -228,6 +231,26 @@ export function AppSidebar() {
                                 title: 'Dashboard',
                                 href: dashboardUrl,
                                 icon: LayoutGrid,
+                            },
+                            {
+                                title: 'Global search',
+                                href: `/${teamSlug}/${projectSlug}/search`,
+                                icon: Search,
+                            },
+                            {
+                                title: 'Alert inbox',
+                                href: `/${teamSlug}/${projectSlug}/inbox`,
+                                icon: Inbox,
+                            },
+                            {
+                                title: 'Storage analytics',
+                                href: `/${teamSlug}/${projectSlug}/storage`,
+                                icon: HardDrive,
+                            },
+                            {
+                                title: 'Custom events',
+                                href: `/${teamSlug}/${projectSlug}/events`,
+                                icon: Tags,
                             },
                             {
                                 title: 'Issues',
