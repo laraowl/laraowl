@@ -43,10 +43,10 @@ class IntegrationService
                 $integration->update(['status' => 'healthy', 'last_error' => null]);
             }
         } catch (\Exception $e) {
-            Log::error('Integration failed: '.$integration->type.' - '.$e->getMessage());
+            Log::error('Integration delivery failed.', ['integration_id' => $integration->id, 'type' => $integration->type]);
             $integration->update([
                 'status' => 'failing',
-                'last_error' => $e->getMessage(),
+                'last_error' => 'Delivery failed. Check the destination settings.',
             ]);
         }
     }
@@ -65,6 +65,14 @@ class IntegrationService
             'gotify' => $this->sendToGotify($integration, $title, $message, $fields, $url),
             default => null,
         };
+    }
+
+    private function post(string $destination, array $body, array $headers = []): void
+    {
+        $response = Http::timeout(10)->withoutRedirecting()->withHeaders($headers)->post($destination, $body);
+        if (! $response->successful()) {
+            throw new \RuntimeException('Delivery rejected by provider.');
+        }
     }
 
     protected function sendToSlack(Integration $integration, string $title, string $message, array $fields = [], ?string $url = null): void
@@ -115,7 +123,7 @@ class IntegrationService
             ];
         }
 
-        Http::timeout(10)->post($webhookUrl, ['blocks' => $blocks]);
+        $this->post($webhookUrl, ['blocks' => $blocks]);
     }
 
     protected function sendToDiscord(Integration $integration, string $title, string $message, array $fields = [], ?string $url = null): void
@@ -130,7 +138,7 @@ class IntegrationService
             $discordFields[] = ['name' => $label, 'value' => (string) $value, 'inline' => true];
         }
 
-        Http::timeout(10)->post($webhookUrl, [
+        $this->post($webhookUrl, [
             'embeds' => [[
                 'title' => $title,
                 'description' => $message,
@@ -159,7 +167,7 @@ class IntegrationService
             $text .= "[View Details]({$url})";
         }
 
-        Http::timeout(10)->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
+        $this->post("https://api.telegram.org/bot{$botToken}/sendMessage", [
             'chat_id' => $chatId,
             'text' => $text,
             'parse_mode' => 'Markdown',
@@ -173,7 +181,7 @@ class IntegrationService
             return;
         }
 
-        Http::timeout(10)->post($webhookUrl, [
+        $this->post($webhookUrl, [
             'event' => 'laraowl.alert',
             'title' => $title,
             'message' => $message,
@@ -219,14 +227,12 @@ class IntegrationService
             $extras['client::notification'] = ['click' => ['url' => $url]];
         }
 
-        Http::timeout(10)
-            ->withHeaders(['X-Gotify-Key' => $appToken])
-            ->post(rtrim($serverUrl, '/').'/message', [
-                'title' => $title,
-                'message' => GotifyMessage::format($message, $fields, $url),
-                'priority' => GotifyMessage::priority($fields),
-                'extras' => $extras,
-            ]);
+        $this->post(rtrim($serverUrl, '/').'/message', [
+            'title' => $title,
+            'message' => GotifyMessage::format($message, $fields, $url),
+            'priority' => GotifyMessage::priority($fields),
+            'extras' => $extras,
+        ], ['X-Gotify-Key' => $appToken]);
     }
 
     public function getAvailableTypes(): array

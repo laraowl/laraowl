@@ -37,7 +37,7 @@ class CloudflareService
 
             return $response->successful();
         } catch (\Exception $e) {
-            Log::error('Cloudflare Verification Failed: '.$e->getMessage());
+            Log::error('Cloudflare verification failed.');
 
             return false;
         }

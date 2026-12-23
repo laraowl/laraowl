@@ -2,7 +2,7 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Project;
+use App\Services\IngestKeys;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,7 +22,7 @@ class VerifyLaraowlToken
             abort(401, 'API Token is missing.');
         }
 
-        $project = Project::where('api_token', $token)->first();
+        $project = IngestKeys::resolve($token);
 
         if (! $project) {
             abort(401, 'Invalid API Token.');

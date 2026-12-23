@@ -3,6 +3,7 @@
 use App\Http\Controllers\Projects\AlertRuleController;
 use App\Http\Controllers\Projects\ExploreController;
 use App\Http\Controllers\Projects\FirewallController;
+use App\Http\Controllers\Projects\IngestKeyController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
 use App\Http\Controllers\Projects\IssueController;
@@ -116,6 +117,9 @@ Route::prefix('{current_team}/{project}')
         Route::get('logs', [RecordController::class, 'index'])->name('logs');
 
         Route::middleware('can:manage,project')->group(function () {
+            Route::post('ingest-keys', [IngestKeyController::class, 'store'])->middleware('throttle:20,1')->name('ingest-keys.store');
+            Route::delete('ingest-keys/{key}', [IngestKeyController::class, 'destroy'])->where('key', 'legacy|[0-9]+')->name('ingest-keys.destroy');
+
             // Integrations
             Route::get('integrations', [IntegrationController::class, 'index'])->name('integrations.index');
             Route::post('integrations', [IntegrationController::class, 'store'])->name('integrations.store');

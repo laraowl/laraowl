@@ -57,6 +57,7 @@ class Project extends Model implements HasMedia
      */
     protected $hidden = [
         'api_token',
+        'legacy_token_revoked_at',
         'settings',
     ];
 

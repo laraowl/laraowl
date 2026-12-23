@@ -75,7 +75,7 @@ class ProjectController extends Controller
                 return back()->withErrors([
                     'api_token' => 'Could not connect to Cloudflare. Please check your Token and Zone ID.',
                     'zone_id' => 'Verification failed',
-                ])->withInput();
+                ]);
             }
 
             // Force update the settings array
@@ -90,9 +90,9 @@ class ProjectController extends Controller
 
             return back()->with('success', 'Cloudflare settings updated and verified successfully.');
         } catch (\Exception $e) {
-            \Log::error('Cloudflare Save Error: '.$e->getMessage());
+            \Log::error('Cloudflare settings could not be saved.');
 
-            return back()->withErrors(['api_token' => 'An unexpected error occurred while saving.'])->withInput();
+            return back()->withErrors(['api_token' => 'An unexpected error occurred while saving.']);
         }
     }
 

@@ -13,7 +13,6 @@ import {
     MessageSquare,
     Send,
     Mail,
-    Copy,
     Pencil,
     Terminal,
     Clock,
@@ -24,6 +23,7 @@ import {
 
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { IngestKeys } from '@/components/ingest-keys';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -76,6 +76,8 @@ export default function ProjectSettings({
     integrations,
     alert_rules,
     available_types,
+    ingest_keys,
+    legacy_key_active,
 }: any) {
     const { props } = usePage<SharedData>();
     const teamSlug = props.currentTeam?.slug || '';
@@ -124,8 +126,8 @@ export default function ProjectSettings({
 
     // Cloudflare Form
     const cloudflareForm = useForm({
-        api_token: project.settings?.cloudflare?.api_token || '',
-        zone_id: project.settings?.cloudflare?.zone_id || '',
+        api_token: '',
+        zone_id: '',
     });
 
     const [activeTab, setActiveTab] = useState(() => {
@@ -153,7 +155,10 @@ export default function ProjectSettings({
     const handleUpdateCloudflare = (e: React.FormEvent) => {
         e.preventDefault();
         cloudflareForm.patch(`/${teamSlug}/${projectSlug}/cloudflare`, {
-            onSuccess: () => toast.success('Cloudflare settings updated'),
+            onSuccess: () => {
+                cloudflareForm.reset();
+                toast.success('Cloudflare settings updated');
+            },
         });
     };
 
@@ -211,7 +216,7 @@ export default function ProjectSettings({
         intForm.setData({
             name: int.name,
             type: int.type,
-            data: int.data || {},
+            data: {},
             is_enabled: int.is_enabled,
         });
         setIsAddIntegrationOpen(true);
@@ -1453,6 +1458,24 @@ export default function ProjectSettings({
                                             />
                                         </div>
 
+                                        {editingIntegration && (
+                                            <p className="text-sm text-muted-foreground">
+                                                Leave fields blank to keep saved
+                                                values. Changing the Gotify
+                                                server requires a new app token.
+                                            </p>
+                                        )}
+                                        {Object.values(intForm.errors).map(
+                                            (message) => (
+                                                <p
+                                                    role="alert"
+                                                    key={message}
+                                                    className="text-sm text-destructive"
+                                                >
+                                                    {message}
+                                                </p>
+                                            ),
+                                        )}
                                         {selectedType.fields.map(
                                             (field: any) => (
                                                 <div
@@ -1941,46 +1964,12 @@ export default function ProjectSettings({
 
                     {/* API Keys */}
                     <TabsContent value="api">
-                        <Card className="border-border bg-card shadow-2xl">
-                            <CardHeader>
-                                <CardTitle className="text-foreground">
-                                    API Configuration
-                                </CardTitle>
-                                <CardDescription>
-                                    Use these credentials to connect your
-                                    application to Laraowl.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-6">
-                                <div className="space-y-2">
-                                    <Label>Project Token</Label>
-                                    <div className="flex gap-2">
-                                        <Input
-                                            readOnly
-                                            value={project.api_token}
-                                            className="border-border bg-muted font-mono text-xs"
-                                        />
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-10 w-10 rounded-xl bg-muted hover:bg-white/10"
-                                            onClick={() => {
-                                                navigator.clipboard.writeText(
-                                                    project.api_token,
-                                                );
-                                                toast.success('Token copied!');
-                                            }}
-                                        >
-                                            <Copy className="h-4 w-4" />
-                                        </Button>
-                                    </div>
-                                    <p className="text-[10px] text-muted-foreground">
-                                        Keep this token secret. Do not expose it
-                                        in client-side code.
-                                    </p>
-                                </div>
-                            </CardContent>
-                        </Card>
+                        <IngestKeys
+                            key={project.id}
+                            endpoint={`/${teamSlug}/${projectSlug}/ingest-keys`}
+                            keys={ingest_keys}
+                            legacy={legacy_key_active}
+                        />
                     </TabsContent>
 
                     {/* Cloudflare Settings */}

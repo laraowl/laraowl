@@ -16,6 +16,8 @@ class Integration extends Model
         'last_error',
     ];
 
+    protected $hidden = ['data', 'last_error'];
+
     protected $casts = [
         'data' => 'array',
         'is_enabled' => 'boolean',

@@ -13,12 +13,16 @@ class CreateProject
      */
     public function handle(Team $team, string $name, ?string $url, string $alertEmail): Project
     {
-        $project = $team->projects()->create([
+        $project = $team->projects()->make([
             'name' => $name,
             'url' => $url,
             'api_token' => Str::random(32),
             'uptime_check_interval' => 60,
         ]);
+
+        // New projects use only explicitly issued ingestion keys.
+        $project->legacy_token_revoked_at = now();
+        $project->save();
 
         $integration = $project->integrations()->create([
             'name' => 'Default Email',
