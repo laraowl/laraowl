@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Auth\EloquentUserProvider;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 
@@ -73,7 +75,7 @@ test('users can logout', function () {
 test('users are rate limited', function () {
     $user = User::factory()->create();
 
-    RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
+    RateLimiter::increment(md5('login'.implode('|', ['user:'.$user->id, '127.0.0.1'])), amount: 5);
 
     $response = $this->post(route('login.store'), [
         'email' => $user->email,
@@ -81,4 +83,33 @@ test('users are rate limited', function () {
     ]);
 
     $response->assertTooManyRequests();
+});
+
+test('login attempts share one limit when the database ignores characters in the email', function () {
+    $user = User::factory()->create(['email' => 'owner@example.com']);
+
+    // Stand in for a MySQL unicode collation, which ignores zero-width characters when matching.
+    Auth::provider('collated', fn ($app, array $config) => new class($app['hash'], $config['model']) extends EloquentUserProvider
+    {
+        public function retrieveByCredentials(array $credentials)
+        {
+            $credentials['email'] = str_replace("\u{200B}", '', $credentials['email']);
+
+            return parent::retrieveByCredentials($credentials);
+        }
+    });
+    config(['auth.providers.users.driver' => 'collated']);
+    Auth::forgetGuards();
+
+    foreach (range(1, 5) as $position) {
+        $this->post(route('login.store'), [
+            'email' => substr_replace($user->email, "\u{200B}", $position, 0),
+            'password' => 'wrong-password',
+        ])->assertSessionHasErrors('email');
+    }
+
+    $this->post(route('login.store'), [
+        'email' => $user->email,
+        'password' => 'wrong-password',
+    ])->assertTooManyRequests();
 });
