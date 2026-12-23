@@ -26,35 +26,34 @@ export function UserMenuContent({ user }: Props) {
     return (
         <>
             <DropdownMenuLabel className="p-0 font-normal">
-                <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+                <div className="flex items-center gap-2.5 px-2 py-2 text-left text-sm">
                     <UserInfo user={user} showEmail={true} />
                 </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-                <DropdownMenuItem asChild>
-                    <Link
-                        className="block w-full cursor-pointer"
-                        href={edit()}
-                        prefetch
-                        onClick={cleanup}
-                    >
-                        <Settings className="mr-2" />
+                <DropdownMenuItem
+                    asChild
+                    className="cursor-pointer rounded-[8px]"
+                >
+                    <Link href={edit()} prefetch onClick={cleanup}>
+                        <Settings className="text-muted-foreground" />
                         Settings
                     </Link>
                 </DropdownMenuItem>
             </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
+            <DropdownMenuItem
+                asChild
+                className="w-full cursor-pointer rounded-[8px]"
+            >
                 <Link
-                    className="block w-full cursor-pointer"
                     href="/logout"
                     method="post"
                     as="button"
                     onClick={handleLogout}
                     data-test="logout-button"
                 >
-                    <LogOut className="mr-2" />
+                    <LogOut className="text-muted-foreground" />
                     Log out
                 </Link>
             </DropdownMenuItem>

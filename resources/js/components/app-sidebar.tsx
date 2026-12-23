@@ -23,7 +23,7 @@ import {
     Shield,
     Lock as LockIcon,
 } from 'lucide-react';
-import AppLogo from '@/components/app-logo';
+import AppLogoIcon from '@/components/app-logo-icon';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
 import {
@@ -31,9 +31,6 @@ import {
     SidebarContent,
     SidebarFooter,
     SidebarHeader,
-    SidebarMenu,
-    SidebarMenuButton,
-    SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
 import type { PageProps } from '@/types';
@@ -220,31 +217,25 @@ export function AppSidebar() {
             variant="inset"
             className="border-r border-sidebar-border bg-sidebar"
         >
-            <SidebarHeader className="px-4 pt-4 pb-2">
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton
-                            size="lg"
-                            asChild
-                            className="hover:bg-transparent"
-                        >
-                            <Link
-                                href={dashboardUrl}
-                                prefetch
-                                className="flex items-center gap-3"
-                            >
-                                <AppLogo />
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
-
-                <div className="mt-4 px-2">
-                    <WorkspaceSwitcher />
-                </div>
+            <SidebarHeader className="gap-2.5 px-2 pt-2 pb-3">
+                <Link
+                    href={dashboardUrl}
+                    prefetch
+                    aria-label={props.name}
+                    className="flex h-9 min-w-0 items-center gap-2.5 rounded-[10px] px-2 text-base font-bold tracking-tight outline-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                >
+                    <AppLogoIcon
+                        alt=""
+                        className="size-8 shrink-0 rounded-[9px] bg-neutral-900 object-contain p-0.5"
+                    />
+                    <span className="truncate group-data-[collapsible=icon]:hidden">
+                        {props.name}
+                    </span>
+                </Link>
+                <WorkspaceSwitcher />
             </SidebarHeader>
 
-            <SidebarContent className="px-2 pt-4">
+            <SidebarContent className="px-2 group-data-[collapsible=icon]:overflow-y-auto">
                 <div className="space-y-4">
                     <NavMain
                         items={[
@@ -285,7 +276,7 @@ export function AppSidebar() {
                 </div>
             </SidebarContent>
 
-            <SidebarFooter className="border-t border-sidebar-border p-4">
+            <SidebarFooter className="mx-2 shrink-0 border-t border-sidebar-border px-0 pt-2 pb-1">
                 <NavUser />
             </SidebarFooter>
         </Sidebar>

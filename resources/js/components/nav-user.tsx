@@ -1,6 +1,6 @@
 import { usePage } from '@inertiajs/react';
 
-import { ChevronsUpDown } from 'lucide-react';
+import { ChevronUp } from 'lucide-react';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -14,14 +14,12 @@ import {
 } from '@/components/ui/sidebar';
 import { UserInfo } from '@/components/user-info';
 import { UserMenuContent } from '@/components/user-menu-content';
-import { useIsMobile } from '@/hooks/use-mobile';
 import type { SharedData } from '@/types';
 
 export function NavUser() {
-    const { auth, currentTeam } = usePage<SharedData>().props;
-
-    const { state } = useSidebar();
-    const isMobile = useIsMobile();
+    const { auth } = usePage<SharedData>().props;
+    const { state, isMobile } = useSidebar();
+    const collapsed = !isMobile && state === 'collapsed';
 
     return (
         <SidebarMenu>
@@ -30,23 +28,19 @@ export function NavUser() {
                     <DropdownMenuTrigger asChild>
                         <SidebarMenuButton
                             size="lg"
-                            className="group text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent"
+                            className="h-11 gap-2.5 rounded-[10px] px-2 py-1.5 data-[state=open]:bg-sidebar-accent"
+                            aria-label={`Account menu for ${auth.user.name}`}
                             data-test="sidebar-menu-button"
                         >
-                            <UserInfo user={auth.user} team={currentTeam} />
-                            <ChevronsUpDown className="ml-auto size-4" />
+                            <UserInfo user={auth.user} />
+                            <ChevronUp className="ml-auto text-muted-foreground transition-transform group-aria-expanded/menu-button:rotate-180 group-data-[collapsible=icon]:hidden" />
                         </SidebarMenuButton>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
-                        className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-                        align="end"
-                        side={
-                            isMobile
-                                ? 'bottom'
-                                : state === 'collapsed'
-                                  ? 'left'
-                                  : 'bottom'
-                        }
+                        className="min-w-56 rounded-[14px] bg-popover shadow-lg"
+                        align={collapsed ? 'end' : 'start'}
+                        side={collapsed ? 'right' : 'top'}
+                        sideOffset={8}
                     >
                         <UserMenuContent user={auth.user} />
                     </DropdownMenuContent>

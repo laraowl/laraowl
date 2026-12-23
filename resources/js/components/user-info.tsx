@@ -1,44 +1,35 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useInitials } from '@/hooks/use-initials';
-import type { Team, User } from '@/types';
+import type { User } from '@/types';
 
 export function UserInfo({
     user,
     showEmail = false,
-    team = null,
 }: {
     user: User;
     showEmail?: boolean;
-    team?: Team | null;
 }) {
     const getInitials = useInitials();
     const showAvatar = Boolean(user.avatar && user.avatar !== '');
 
     return (
         <>
-            <Avatar className="h-8 w-8 overflow-hidden rounded-lg border border-border">
-                {showAvatar ? (
-                    <AvatarImage src={user.avatar} alt={user.name} />
-                ) : null}
-                <AvatarFallback className="rounded-lg bg-muted text-xs font-bold text-foreground">
+            <Avatar>
+                {showAvatar ? <AvatarImage src={user.avatar} alt="" /> : null}
+                <AvatarFallback className="bg-muted text-xs font-semibold text-foreground">
                     {getInitials(user.name)}
                 </AvatarFallback>
             </Avatar>
-            <div className="ml-2 grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-bold tracking-tight text-foreground/90">
+            <span className="grid min-w-0 flex-1 gap-0.5 text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-semibold tracking-tight text-foreground">
                     {user.name}
                 </span>
-                {team ? (
-                    <span className="mt-0.5 truncate text-[10px] leading-none font-black tracking-widest text-foreground/30 uppercase">
-                        {team.name}
-                    </span>
-                ) : null}
-                {!team && showEmail ? (
-                    <span className="truncate text-xs text-foreground/40">
+                {showEmail ? (
+                    <span className="truncate text-xs text-muted-foreground">
                         {user.email}
                     </span>
                 ) : null}
-            </div>
+            </span>
         </>
     );
 }
