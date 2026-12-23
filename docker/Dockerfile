@@ -3,7 +3,8 @@ FROM composer:2 AS composer
 FROM node:22-bookworm-slim AS node
 
 FROM dunglas/frankenphp:1-php8.4-bookworm AS php
-RUN install-php-extensions pdo_mysql pdo_pgsql gd bcmath zip exif pcntl redis opcache intl
+# Avoid the phpser header dependency in the default Redis 6.4 build.
+RUN install-php-extensions pdo_mysql pdo_pgsql gd bcmath zip exif pcntl redis-6.3.0 opcache intl
 
 FROM php AS build
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
