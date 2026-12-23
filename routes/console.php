@@ -8,6 +8,8 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+use App\Services\DeliveryInbox;
+use App\Services\DeliveryOutbox;
 use App\Services\TelemetryStore;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -32,6 +34,22 @@ if ($limit > 0 && in_array(config("queue.connections.$connection.driver"), ['red
 if (config('laraowl.scan_anomalies')) {
     Schedule::command('laraowl:scan-anomalies')->everyMinute()->withoutOverlapping(10);
 }
+
+Schedule::call(fn () => app(DeliveryInbox::class)->recover())->name('recover-telemetry')->everyMinute()->withoutOverlapping(5);
+Schedule::call([DeliveryOutbox::class, 'recover'])->name('recover-notifications')->everyMinute()->withoutOverlapping(10);
+Schedule::call(fn () => DB::table('alert_gates')->where('until_at', '<', now())->delete())->daily();
+
+Artisan::command('laraowl:retry-delivery {direction : inbox or outbox} {id}', function () {
+    $name = $this->argument('direction');
+    if (! in_array($name, ['inbox', 'outbox'], true)) {
+        return 1;
+    }
+    $count = DB::table('delivery_'.$name)->where('id', $this->argument('id'))->whereNull('available_at')
+        ->update(['available_at' => now(), 'attempts' => 0]);
+    $this->info("Requeued $count delivery.");
+
+    return $count ? 0 : 1;
+});
 
 Artisan::command('laraowl:backfill-traces {project} {--after=0} {--limit=500}', function () {
     $this->line((string) app(TelemetryStore::class)->backfill((int) $this->argument('project'), (int) $this->option('after'), (int) $this->option('limit')));

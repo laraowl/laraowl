@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Support;
 
+use App\Support\TelemetryPrivacy;
 use Illuminate\Support\Str;
 
 class PayloadSanitizer
@@ -18,7 +19,9 @@ class PayloadSanitizer
         $keys = config('laraowl-mcp.redaction.keys', []);
         $maxLength = (int) config('laraowl-mcp.redaction.max_length', 2000);
 
-        return self::walk($payload, $keys, $maxLength);
+        $privacy = new TelemetryPrivacy([...$keys, ...config('laraowl.intake.redact_keys', [])]);
+
+        return self::walk($privacy->clean($payload), $keys, $maxLength);
     }
 
     /**

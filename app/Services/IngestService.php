@@ -2,13 +2,16 @@
 
 namespace App\Services;
 
-use App\Events\ProjectDataIngested;
+use App\Events\TelemetryBatchRecorded;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\RecordRollup;
 use App\Models\Threshold;
+use App\Support\NativeBatch;
+use App\Support\TelemetryPrivacy;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class IngestService
 {
@@ -35,11 +38,28 @@ class IngestService
     /**
      * Process incoming records and handle issue grouping.
      */
-    public function ingest(Project $project, array $records): void
+    public function ingest(Project $project, array $records, ?string $batchId = null): void
     {
         $this->thresholds = null;
+        if ($batchId === null) {
+            // Legacy serialized jobs and direct callers bypass job construction.
+            $records = (new TelemetryPrivacy(config('laraowl.intake.redact_keys', [])))->clean($records);
+        }
 
-        DB::transaction(function () use ($project, $records) {
+        DB::transaction(function () use ($project, $records, $batchId): bool {
+            if ($batchId !== null && ! IngestReceipts::claim($project->id, $batchId, $records)) {
+                return false;
+            }
+
+            $store = app(TelemetryStore::class);
+            $records = $store->freshEvents($project->id, $records);
+            if (! $records) {
+                return false;
+            }
+            if ($batchId !== null) {
+                app(TelemetryPolicy::class)->recordUsage($project->id, $batchId, count($records));
+            }
+
             $batch = [];
             $pending = [];
             $bytes = 0;
@@ -71,6 +91,8 @@ class IngestService
                     'message' => $this->rollupWriter->messageFor($type, $data),
                     'created_at' => $seenAt,
                 ]);
+
+                $record->forceFill($store->columns($data));
 
                 if (count($batch) >= 500) {
                     $flush();
@@ -117,18 +139,15 @@ class IngestService
                 }
 
                 if ($type === 'heartbeat') {
-                    $slug = $data['slug'] ?? 'default';
+                    $beat = NativeBatch::heartbeat($data);
                     $heartbeat = $project->heartbeats()->firstOrCreate(
-                        ['slug' => $slug],
-                        [
-                            'name' => $data['name'] ?? ucfirst($slug),
-                            'interval_minutes' => $data['interval'] ?? 15,
-                            'status' => 'active',
-                        ]
+                        ['slug' => $beat['slug']],
+                        ['name' => $beat['name'] ?? ucfirst($beat['slug']), 'interval_minutes' => $beat['interval'] ?? 15]
                     );
-
                     $heartbeat->update([
-                        'last_seen_at' => now(),
+                        'name' => $beat['name'] ?? $heartbeat->name,
+                        'interval_minutes' => $beat['interval'] ?? $heartbeat->interval_minutes,
+                        'last_seen_at' => $seenAt,
                         'status' => 'active',
                     ]);
                 }
@@ -147,9 +166,13 @@ class IngestService
             if ($exceptions > 0) {
                 $this->detectErrorSpike($project);
             }
-        });
 
-        ProjectDataIngested::dispatch($project);
+            TelemetryBatchRecorded::dispatch($project->id, $batchId ?? (string) Str::uuid(), array_values($records), $seenAt, array_keys($records));
+
+            DeliveryOutbox::stage($project->id);
+
+            return true;
+        }, 3);
     }
 
     /**
@@ -179,7 +202,8 @@ class IngestService
         $key = match ($thresholdType) {
             'route' => $payload['route_path'] ?? $payload['path'] ?? '/',
             'job' => $payload['name'] ?? $payload['job'] ?? 'Unknown',
-            'command', 'scheduled-task' => $payload['command'] ?? 'Unknown',
+            'command' => $payload['command'] ?? 'Unknown',
+            'scheduled-task' => $payload['command'] ?? $payload['name'] ?? 'Unknown',
             'query' => $payload['sql'] ?? 'Unknown',
             default => null,
         };
@@ -323,7 +347,7 @@ class IngestService
             'exception' => ($payload['class'] ?? '').($payload['message'] ?? ''),
             'query' => $payload['sql'] ?? '',
             'job', 'job-attempt', 'queued-job' => $payload['job'] ?? $payload['name'] ?? $payload['job_class'] ?? '',
-            'scheduled-task' => $payload['command'] ?? '',
+            'scheduled-task' => $payload['command'] ?? $payload['name'] ?? '',
             'mail' => $payload['mailable'] ?? '',
             'notification' => ($payload['notification'] ?? '').($payload['channel'] ?? ''),
             default => null,

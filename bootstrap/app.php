@@ -3,12 +3,14 @@
 use App\Http\Middleware\CheckOnboarding;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\LimitIngestPayload;
 use App\Http\Middleware\SetTeamUrlDefaults;
 use App\Http\Middleware\VerifyLaraowlToken;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\Request;
 
 // PHP 8.6 emits a create_sid compatibility notice while loading these handlers.
 // Load them before Laravel converts the notice to a request exception.
@@ -29,9 +31,10 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         if ($proxy = env('LARAOWL_TRUSTED_PROXY')) {
-            $middleware->trustProxies(at: $proxy, headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO);
+            $middleware->trustProxies(at: $proxy, headers: Request::HEADER_X_FORWARDED_PROTO);
         }
 
+        $middleware->prepend(LimitIngestPayload::class);
         $middleware->alias([
             'laraowl.token' => VerifyLaraowlToken::class,
         ]);

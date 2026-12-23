@@ -6,7 +6,6 @@ use App\Models\AlertRule;
 use App\Models\Issue;
 use App\Models\Project;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class AlertService
@@ -218,17 +217,7 @@ class AlertService
 
         $thresholdKey = "alert_rule_{$rule->id}_issue_{$issue->id}_threshold_reached";
 
-        if (Cache::has($thresholdKey)) {
-            return false;
-        }
-
-        if ($windowMinutes === 0) {
-            Cache::forever($thresholdKey, true);
-        } else {
-            Cache::put($thresholdKey, true, now()->addMinutes($windowMinutes));
-        }
-
-        return true;
+        return DeliveryOutbox::gate($rule->id, $thresholdKey, $windowMinutes === 0 ? null : $windowMinutes * 60);
     }
 
     /**
@@ -243,7 +232,7 @@ class AlertService
         $cacheKey = "alert_rule_{$rule->id}_{$errorHash}";
 
         $lastSentKey = "{$cacheKey}_last_sent";
-        if ($throttlePeriod > 0 && ! Cache::add($lastSentKey, true, now()->addSeconds($throttlePeriod))) {
+        if ($throttlePeriod > 0 && ! DeliveryOutbox::gate($rule->id, $lastSentKey, (int) $throttlePeriod)) {
             return;
         }
 
@@ -256,7 +245,7 @@ class AlertService
             if ($integration->project_id !== $rule->project_id || ! $integration->is_enabled) {
                 continue;
             }
-            $this->integrationService->send($integration, $title, $message, $fields, $url);
+            DeliveryOutbox::stage($rule->project_id, $integration->id, [$title, $message, $fields, $url], $this->integrationService);
         }
     }
 }

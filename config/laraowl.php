@@ -2,6 +2,12 @@
 
 return [
     'quarantine_days' => max(1, (int) env('LARAOWL_QUARANTINE_DAYS', 7)),
+    'intake' => [
+        'max_bytes' => (int) env('LARAOWL_INGEST_MAX_BYTES', 8388608),
+        'max_records' => (int) env('LARAOWL_INGEST_MAX_RECORDS', 1000),
+        'max_depth' => (int) env('LARAOWL_INGEST_MAX_DEPTH', 32),
+        'redact_keys' => explode(',', (string) env('LARAOWL_REDACT_FIELDS', '')),
+    ],
     'scan_anomalies' => env('LARAOWL_SCAN_ANOMALIES', false),
     'queue_warning_size' => (int) env('LARAOWL_QUEUE_WARNING_SIZE', 500),
     'compress_ingest' => env('LARAOWL_COMPRESS_INGEST', true),
