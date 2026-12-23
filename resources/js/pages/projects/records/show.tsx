@@ -123,21 +123,37 @@ export default function RecordShow({
     const isCommand = ['command', 'scheduled-task'].includes(record.type);
     const isQuery = record.type === 'query';
 
-    const title = isJob
-        ? payload.name || payload.job || 'Job Execution'
-        : isCommand
-          ? payload.command || 'Command Execution'
-          : isQuery
-            ? 'Database Query'
-            : payload.route_path || record.type.toUpperCase();
+    const durationMs =
+        payload.duration_ns != null
+            ? Number(payload.duration_ns) / 1_000_000
+            : (payload.duration || 0) / 1000;
+    const traceId = record.trace_id ?? payload.trace_id;
+    const url =
+        payload.url ||
+        (isRequest && payload.server && payload.route_path
+            ? 'https://' + payload.server + payload.route_path
+            : null);
+
+    const title =
+        record.type === 'span'
+            ? payload.name || 'Span'
+            : isJob
+              ? payload.name || payload.job || 'Job Execution'
+              : isCommand
+                ? payload.command || 'Command Execution'
+                : isQuery
+                  ? 'Database Query'
+                  : payload.route_path || record.type.toUpperCase();
 
     const subTitle = isRequest
-        ? payload.url || `https://${payload.server}${payload.route_path}`
-        : isJob
-          ? `${payload.connection || 'default'} @ ${payload.queue || 'default'}`
-          : isCommand
-            ? payload.arguments || 'No arguments'
-            : '';
+        ? url || payload.route_path || ''
+        : record.type === 'span'
+          ? payload.service_name
+          : isJob
+            ? `${payload.connection || 'default'} @ ${payload.queue || 'default'}`
+            : isCommand
+              ? payload.arguments || 'No arguments'
+              : '';
 
     return (
         <>
@@ -168,13 +184,18 @@ export default function RecordShow({
                 {/* Main Info Card */}
                 <Card className="border-border bg-card p-8 shadow-2xl">
                     <div className="space-y-6">
-                        <div className="flex items-center gap-3 font-mono text-sm text-emerald-400">
-                            <Globe className="h-4 w-4" />
-                            <span className="break-all">
-                                {payload.url ||
-                                    `https://${payload.server}${payload.route_path}`}
-                            </span>
-                        </div>
+                        {(url || traceId) && (
+                            <div className="flex items-center gap-3 font-mono text-sm text-emerald-400">
+                                {url ? (
+                                    <Globe className="size-4 shrink-0" />
+                                ) : (
+                                    <Activity className="size-4 shrink-0" />
+                                )}
+                                <span className="break-all">
+                                    {url || 'Trace · ' + traceId}
+                                </span>
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-1 gap-x-12 gap-y-4 md:grid-cols-2">
                             <div className="flex items-center justify-between border-b border-border py-2">
@@ -182,9 +203,10 @@ export default function RecordShow({
                                     Date
                                 </span>
                                 <span className="font-mono text-sm text-foreground/90">
-                                    {new Date(
-                                        record.created_at,
-                                    ).toLocaleString()}{' '}
+                                    {new Date(record.created_at).toLocaleString(
+                                        'en-US',
+                                        { timeZone: 'UTC' },
+                                    )}{' '}
                                     UTC
                                 </span>
                             </div>
@@ -315,9 +337,7 @@ export default function RecordShow({
                                     <span>
                                         Duration{' '}
                                         <span className="ml-1 text-foreground">
-                                            {(
-                                                (payload.duration || 0) / 1000
-                                            ).toFixed(2)}
+                                            {durationMs.toFixed(2)}
                                             ms
                                         </span>
                                     </span>
@@ -477,9 +497,7 @@ export default function RecordShow({
                         </h3>
                         <div className="flex gap-12 text-[10px] font-bold text-muted-foreground uppercase">
                             <span>0ms</span>
-                            <span>
-                                {((payload.duration || 0) / 1000).toFixed(0)}ms
-                            </span>
+                            <span>{durationMs.toFixed(0)}ms</span>
                         </div>
                     </div>
 
@@ -489,7 +507,10 @@ export default function RecordShow({
                                 <div className="flex items-center gap-2">
                                     <ChevronDown className="h-3 w-3 text-muted-foreground" />
                                     <span className="text-[10px] font-bold tracking-widest uppercase">
-                                        Request {payload.route_path}
+                                        {isRequest
+                                            ? 'Request ' +
+                                              (payload.route_path ?? '')
+                                            : record.type}
                                     </span>
                                 </div>
                                 <div className="flex h-5 items-center gap-2 rounded border border-emerald-500/30 bg-emerald-500/20 px-2">
@@ -502,9 +523,7 @@ export default function RecordShow({
                                         </Badge>
                                     )}
                                     <span className="font-mono text-[10px] text-foreground">
-                                        {(
-                                            (payload.duration || 0) / 1000
-                                        ).toFixed(2)}
+                                        {durationMs.toFixed(2)}
                                         ms
                                     </span>
                                     <span className="font-mono text-[10px] text-muted-foreground">

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\TraceExportController;
 use App\Http\Middleware\CheckOnboarding;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 // PHP 8.6 emits a create_sid compatibility notice while loading these handlers.
 // Load them before Laravel converts the notice to a request exception.
@@ -28,6 +30,9 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         channels: __DIR__.'/../routes/channels.php',
         health: '/up',
+        then: function () {
+            Route::post('/v1/traces', TraceExportController::class)->name('otlp.traces');
+        },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         if ($proxy = env('LARAOWL_TRUSTED_PROXY')) {
