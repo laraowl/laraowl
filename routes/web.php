@@ -54,6 +54,7 @@ Route::prefix('{current_team}/{project}')
         Route::get('storage', [ExploreController::class, 'storage'])->name('project.storage');
         Route::get('events', [ExploreController::class, 'events'])->name('project.events');
         Route::get('inbox', [ExploreController::class, 'inbox'])->name('project.inbox');
+        Route::patch('inbox/read-all', [ExploreController::class, 'readAll'])->name('project.inbox.read-all');
         Route::patch('inbox/{notice}', [ExploreController::class, 'read'])->whereNumber('notice')->name('project.inbox.read');
 
         // Issues

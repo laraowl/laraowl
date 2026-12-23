@@ -60,6 +60,59 @@ test('inbox honors throttling, scopes notices and keeps read state per member', 
     $peer = User::factory()->create();
     $this->member->currentTeam->members()->attach($peer, ['role' => TeamRole::Owner->value]);
     $this->actingAs($peer)->get($path)->assertInertia(fn (AssertableInertia $p) => $p->where('unread', 1));
-    $this->actingAs($this->member)->patch($path.'/'.$id, ['read' => false])->assertRedirect();
-    $this->get($path)->assertInertia(fn (AssertableInertia $p) => $p->where('unread', 1));
+    $this->actingAs($this->member)->patch($path.'/'.$id, ['read' => false])->assertSessionHasErrors('read');
+    $this->get($path)->assertInertia(fn (AssertableInertia $p) => $p->where('unread', 0));
+});
+
+test('header search previews and full results honor the project and the inclusive date range', function () {
+    $day = now()->subDays(9)->startOfDay();
+    foreach ([$this->project, $this->other] as $project) {
+        foreach ([$day->copy()->subSecond(), $day, $day->copy()->endOfDay(), $day->copy()->addDay()] as $time) {
+            $project->records()->create(['type' => 'custom-event', 'message' => 'order.paid', 'payload' => ['name' => 'order.paid'], 'created_at' => $time]);
+        }
+    }
+    $date = $day->toDateString();
+    $range = "?period=custom&from=$date&to=$date";
+    $this->getJson($this->prefix.'/search'.$range.'&q=order')->assertOk()->assertJsonCount(2, 'records');
+    $this->get($this->prefix.'/events'.$range)->assertInertia(fn (AssertableInertia $p) => $p->has('results.data', 2));
+    $this->get($this->prefix.'/storage'.$range)->assertInertia(fn (AssertableInertia $p) => $p->where('storage.0.entries', fn ($n) => (int) $n === 2));
+    $this->getJson($this->prefix.'/search?period=14d&q=order')->assertJsonCount(4, 'records');
+    $this->getJson($this->prefix.'/search?period=custom&q=order')->assertUnprocessable();
+});
+
+test('header alert actions only update the active member and project through the last loaded notice', function () {
+    $path = $this->prefix.'/inbox';
+    $create = fn ($project) => DB::table('project_notices')->insertGetId([
+        'project_id' => $project->id, 'title' => 'Order alert', 'message' => 'Delayed', 'created_at' => now(),
+    ]);
+    $other = $create($this->other);
+    $first = $create($this->project);
+    $last = $create($this->project);
+    $this->getJson($path.'?count=1')->assertExactJson(['unread' => 2]);
+    $this->patchJson($path.'/'.$other, ['read' => true])->assertNotFound();
+    $this->patchJson($path.'/'.$first, ['read' => true])->assertOk();
+    $this->getJson($path.'?unread=1')->assertJsonCount(1, 'results.data')->assertJsonPath('results.data.0.id', $last);
+    $create($this->project);
+    $this->patchJson($path.'/read-all', ['through' => $last])->assertOk();
+    $this->getJson($path.'?count=1')->assertExactJson(['unread' => 1]);
+    expect(DB::table('project_notice_reads')->where('notice_id', $other)->exists())->toBeFalse();
+    $this->patchJson($path.'/'.$first, ['read' => false])->assertUnprocessable()->assertJsonValidationErrors('read');
+    $this->getJson($path.'?count=1')->assertExactJson(['unread' => 1]);
+    $peer = User::factory()->create();
+    $this->member->currentTeam->members()->attach($peer, ['role' => TeamRole::Owner->value]);
+    $this->actingAs($peer)->getJson($path.'?count=1')->assertExactJson(['unread' => 3]);
+});
+
+test('the alert preview provides both tabs including unread notices outside the latest batch', function () {
+    $create = fn () => DB::table('project_notices')->insertGetId([
+        'project_id' => $this->project->id, 'title' => 'Order alert', 'message' => 'Delayed', 'created_at' => now(),
+    ]);
+    $old = $create();
+    for ($n = 0; $n < 12; $n++) {
+        DB::table('project_notice_reads')->insert(['notice_id' => $create(), 'user_id' => $this->member->id, 'read_at' => now()]);
+    }
+    $latest = $create();
+    $this->getJson($this->prefix.'/inbox?preview=1')->assertOk()->assertJsonCount(12, 'items')
+        ->assertJsonPath('unread', 2)->assertJsonCount(2, 'pending')
+        ->assertJsonPath('pending.0.id', $latest)->assertJsonPath('pending.1.id', $old);
 });

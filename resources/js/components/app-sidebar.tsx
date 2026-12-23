@@ -2,7 +2,6 @@ import { Link, usePage } from '@inertiajs/react';
 
 import {
     LayoutGrid,
-    Inbox,
     HardDrive,
     Tags,
     AlertCircle,
@@ -153,9 +152,19 @@ export function AppSidebar() {
               ]
             : []),
         {
+            title: 'Custom events',
+            href: withPeriod(`/${teamSlug}/${projectSlug}/events`),
+            icon: Tags,
+        },
+        {
             title: 'Logs',
             href: withPeriod(`/${teamSlug}/${projectSlug}/logs`),
             icon: FileText,
+        },
+        {
+            title: 'Storage analytics',
+            href: withPeriod(`/${teamSlug}/${projectSlug}/storage`),
+            icon: HardDrive,
         },
     ];
 
@@ -237,26 +246,6 @@ export function AppSidebar() {
                                 title: 'Dashboard',
                                 href: dashboardUrl,
                                 icon: LayoutGrid,
-                            },
-                            {
-                                title: 'Global search',
-                                href: `/${teamSlug}/${projectSlug}/search`,
-                                icon: Search,
-                            },
-                            {
-                                title: 'Alert inbox',
-                                href: `/${teamSlug}/${projectSlug}/inbox`,
-                                icon: Inbox,
-                            },
-                            {
-                                title: 'Storage analytics',
-                                href: `/${teamSlug}/${projectSlug}/storage`,
-                                icon: HardDrive,
-                            },
-                            {
-                                title: 'Custom events',
-                                href: `/${teamSlug}/${projectSlug}/events`,
-                                icon: Tags,
                             },
                             {
                                 title: 'Issues',

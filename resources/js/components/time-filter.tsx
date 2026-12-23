@@ -13,6 +13,7 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
 
 export const filters = [
     { label: '1H', value: '1h' },
@@ -31,11 +32,13 @@ export function TimeFilter() {
     };
     const isCustom = period === 'custom';
 
+    const [open, setOpen] = useState(false);
     const [fromDate, setFromDate] = useState(props.from || '');
     const [toDate, setToDate] = useState(props.to || '');
 
     const handleFilterChange = (filter: any) => {
         const searchParams = new URLSearchParams(window.location.search);
+        searchParams.delete('page');
         searchParams.set('period', filter.value);
         searchParams.delete('from');
         searchParams.delete('to');
@@ -48,14 +51,16 @@ export function TimeFilter() {
     };
 
     const handleCustomSubmit = () => {
-        if (!fromDate || !toDate) {
+        if (!fromDate || !toDate || fromDate > toDate) {
             return;
         }
 
         const searchParams = new URLSearchParams(window.location.search);
+        searchParams.delete('page');
         searchParams.set('period', 'custom');
         searchParams.set('from', fromDate);
         searchParams.set('to', toDate);
+        setOpen(false);
 
         router.visit(window.location.pathname + '?' + searchParams.toString(), {
             preserveState: true,
@@ -88,15 +93,9 @@ export function TimeFilter() {
             {/* Mobile/Small Screen Preset Dropdown */}
             <div className="lg:hidden">
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 gap-2 border-border bg-muted px-3 text-[10px] font-bold tracking-tight uppercase"
-                        >
-                            <span>{selected.label}</span>
-                            <ChevronDown className="h-3 w-3 opacity-50" />
-                        </Button>
+                    <DropdownMenuTrigger className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-border bg-muted px-2 text-[10px] font-bold tracking-tight uppercase transition-colors hover:bg-muted/80 sm:gap-2 sm:px-3">
+                        <span>{selected.label}</span>
+                        <ChevronDown className="size-3 opacity-50" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                         className="min-w-[100px] border-border bg-background"
@@ -121,24 +120,20 @@ export function TimeFilter() {
             </div>
 
             {/* Custom Range Button */}
-            <Popover>
-                <PopoverTrigger asChild>
-                    <Button
-                        variant={isCustom ? 'secondary' : 'outline'}
-                        size="sm"
-                        className={`h-8 gap-2 border-border bg-muted px-3 text-foreground hover:bg-primary/10 md:h-9 md:px-4 ${isCustom ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-500' : ''}`}
-                    >
-                        <CalendarIcon className="h-3.5 w-3.5" />
-                        <span className="text-[10px] font-bold tracking-tight uppercase md:text-[11px]">
-                            <span className="hidden sm:inline">
-                                {isCustom ? 'Custom Range' : 'Custom'}
-                            </span>
-                            <span className="sm:hidden">
-                                {isCustom ? 'Range' : ''}
-                            </span>
-                        </span>
-                        <ChevronDown className="h-3.5 w-3.5 opacity-50" />
-                    </Button>
+            <Popover open={open} onOpenChange={setOpen}>
+                <PopoverTrigger
+                    aria-label={isCustom ? 'Custom Range' : 'Custom'}
+                    className={cn(
+                        'inline-flex size-8 items-center justify-center gap-2 rounded-full border border-border bg-muted text-foreground transition-colors hover:bg-primary/10 sm:w-auto sm:px-3 md:h-9 md:px-4',
+                        isCustom &&
+                            'border-emerald-500/50 bg-emerald-500/10 text-emerald-500',
+                    )}
+                >
+                    <CalendarIcon className="size-4" />
+                    <span className="hidden text-[10px] font-bold tracking-tight uppercase sm:inline md:text-[11px]">
+                        {isCustom ? 'Custom Range' : 'Custom'}
+                    </span>
+                    <ChevronDown className="hidden size-3.5 opacity-50 sm:inline" />
                 </PopoverTrigger>
                 <PopoverContent
                     className="w-[280px] border border-border bg-background p-4 shadow-2xl backdrop-blur-xl sm:w-80 sm:p-5"
@@ -169,6 +164,7 @@ export function TimeFilter() {
                                     </label>
                                     <input
                                         type="date"
+                                        min={fromDate}
                                         value={toDate}
                                         onChange={(e) =>
                                             setToDate(e.target.value)
@@ -180,6 +176,7 @@ export function TimeFilter() {
                         </div>
                         <Button
                             className="h-9 w-full bg-primary text-[10px] font-black tracking-widest text-primary-foreground uppercase transition-all hover:bg-primary/90 sm:h-10 sm:text-[11px]"
+                            disabled={!fromDate || !toDate || fromDate > toDate}
                             onClick={handleCustomSubmit}
                         >
                             Apply Filter
