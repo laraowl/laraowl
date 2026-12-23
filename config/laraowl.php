@@ -9,6 +9,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted Proxy
+    |--------------------------------------------------------------------------
+    |
+    | Address of the reverse proxy that terminates TLS in front of LaraOwl, or
+    | "*" when the application is only reachable through it. Only its
+    | X-Forwarded-Proto header is trusted.
+    |
+    */
+
+    'trusted_proxy' => env('LARAOWL_TRUSTED_PROXY'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Repository
     |--------------------------------------------------------------------------
     |

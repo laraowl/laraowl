@@ -28,10 +28,6 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        if ($proxy = env('LARAOWL_TRUSTED_PROXY')) {
-            $middleware->trustProxies(at: $proxy, headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO);
-        }
-
         $middleware->alias([
             'laraowl.token' => VerifyLaraowlToken::class,
         ]);

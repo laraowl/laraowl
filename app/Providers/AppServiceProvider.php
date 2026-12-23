@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 use Illuminate\Queue\Events\QueueBusy;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +28,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        $this->configureTrustedProxy();
 
         Event::listen(QueueBusy::class, function ($event) {
             logger()->warning('Queue backlog threshold reached', [
@@ -56,5 +59,16 @@ class AppServiceProvider extends ServiceProvider
                 ->uncompromised()
             : null,
         );
+    }
+
+    /**
+     * Trust the scheme forwarded by the configured reverse proxy.
+     */
+    protected function configureTrustedProxy(): void
+    {
+        if ($proxy = config('laraowl.trusted_proxy')) {
+            TrustProxies::at($proxy);
+            TrustProxies::withHeaders(Request::HEADER_X_FORWARDED_PROTO);
+        }
     }
 }
