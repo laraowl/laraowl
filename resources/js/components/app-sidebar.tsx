@@ -41,6 +41,9 @@ import type { NavItem } from '@/types';
 
 export function AppSidebar() {
     const { props } = usePage<PageProps>();
+    const canManageProject =
+        props.currentTeam?.role === 'owner' ||
+        props.currentTeam?.role === 'admin';
     const teamSlug = props.currentTeam?.slug || '';
 
     const projects = (props as any).projects || [];
@@ -162,7 +165,10 @@ export function AppSidebar() {
             href: withPeriod(`/${teamSlug}/${projectSlug}/security`),
             icon: Shield,
         },
-        {
+    ];
+
+    if (canManageProject) {
+        securityNavItems.push({
             title: 'Firewall',
             href: withPeriod(`/${teamSlug}/${projectSlug}/firewall`),
             icon: LockIcon,
@@ -190,8 +196,8 @@ export function AppSidebar() {
                     ),
                 },
             ],
-        },
-    ];
+        });
+    }
 
     return (
         <Sidebar
@@ -269,16 +275,18 @@ export function AppSidebar() {
 
                     <NavMain items={monitoringNavItems} label="Monitoring" />
 
-                    <NavMain
-                        items={[
-                            {
-                                title: 'Project Settings',
-                                href: `/${teamSlug}/${projectSlug}/settings`,
-                                icon: Settings,
-                            },
-                        ]}
-                        label="Settings"
-                    />
+                    {canManageProject && (
+                        <NavMain
+                            items={[
+                                {
+                                    title: 'Project Settings',
+                                    href: `/${teamSlug}/${projectSlug}/settings`,
+                                    icon: Settings,
+                                },
+                            ]}
+                            label="Settings"
+                        />
+                    )}
                 </div>
             </SidebarContent>
 

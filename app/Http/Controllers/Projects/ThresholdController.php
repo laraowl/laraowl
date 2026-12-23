@@ -13,7 +13,7 @@ class ThresholdController extends Controller
     public function store(Request $request, Team $current_team, Project $project)
     {
         $validated = $request->validate([
-            'type' => 'required|string|in:route,job,command,scheduled-task',
+            'type' => 'required|string|in:route,job,command,scheduled-task,query',
             'key' => 'required|string|max:255',
             'value' => 'required|integer|min:1',
         ]);

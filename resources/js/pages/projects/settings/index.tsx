@@ -1030,76 +1030,85 @@ export default function ProjectSettings({
                                 </CardContent>
                             </Card>
 
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle>Danger Zone</CardTitle>
-                                    <CardDescription>
-                                        Permanently delete this project and all
-                                        its monitoring data. This action is
-                                        irreversible.
-                                    </CardDescription>
-                                </CardHeader>
-                                <CardContent>
-                                    <Dialog
-                                        open={isDeleteProjectOpen}
-                                        onOpenChange={setIsDeleteProjectOpen}
-                                    >
-                                        <DialogTrigger asChild>
-                                            <Button
-                                                variant="destructive"
-                                                className="h-10 rounded-xl bg-red-500/10 px-8 text-[10px] font-black tracking-widest text-red-500 uppercase transition-all hover:bg-red-500 hover:text-white"
-                                            >
-                                                Delete Project
-                                            </Button>
-                                        </DialogTrigger>
-                                        <DialogContent className="border-border bg-background text-foreground">
-                                            <DialogHeader>
-                                                <DialogTitle className="flex items-center gap-2 text-red-500">
-                                                    <ShieldAlert className="h-5 w-5" />{' '}
-                                                    Delete Project?
-                                                </DialogTitle>
-                                                <DialogDescription className="pt-4 text-muted-foreground">
-                                                    This will permanently delete{' '}
-                                                    <span className="font-bold text-foreground">
-                                                        "{project.name}"
-                                                    </span>{' '}
-                                                    and all its records, issues,
-                                                    and settings. Please type{' '}
-                                                    <span className="rounded bg-red-500/10 px-1 font-mono text-red-500">
-                                                        {project.slug}
-                                                    </span>{' '}
-                                                    to confirm.
-                                                </DialogDescription>
-                                            </DialogHeader>
-                                            <div className="space-y-4 py-4">
-                                                <Input
-                                                    value={deleteConfirm}
-                                                    onChange={(e) =>
-                                                        setDeleteConfirm(
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    placeholder={project.slug}
-                                                    className="border-red-500/20 bg-muted focus-visible:ring-red-500"
-                                                />
+                            {props.currentTeam?.role === 'owner' && (
+                                <Card>
+                                    <CardHeader>
+                                        <CardTitle>Danger Zone</CardTitle>
+                                        <CardDescription>
+                                            Permanently delete this project and
+                                            all its monitoring data. This action
+                                            is irreversible.
+                                        </CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <Dialog
+                                            open={isDeleteProjectOpen}
+                                            onOpenChange={
+                                                setIsDeleteProjectOpen
+                                            }
+                                        >
+                                            <DialogTrigger asChild>
                                                 <Button
                                                     variant="destructive"
-                                                    className="h-11 w-full text-[10px] font-black tracking-widest uppercase"
-                                                    disabled={
-                                                        deleteConfirm !==
-                                                        project.slug
-                                                    }
-                                                    onClick={
-                                                        handleDeleteProject
-                                                    }
+                                                    className="h-10 rounded-xl bg-red-500/10 px-8 text-[10px] font-black tracking-widest text-red-500 uppercase transition-all hover:bg-red-500 hover:text-white"
                                                 >
-                                                    Permanently Delete Project
+                                                    Delete Project
                                                 </Button>
-                                            </div>
-                                        </DialogContent>
-                                    </Dialog>
-                                </CardContent>
-                            </Card>
+                                            </DialogTrigger>
+                                            <DialogContent className="border-border bg-background text-foreground">
+                                                <DialogHeader>
+                                                    <DialogTitle className="flex items-center gap-2 text-red-500">
+                                                        <ShieldAlert className="h-5 w-5" />{' '}
+                                                        Delete Project?
+                                                    </DialogTitle>
+                                                    <DialogDescription className="pt-4 text-muted-foreground">
+                                                        This will permanently
+                                                        delete{' '}
+                                                        <span className="font-bold text-foreground">
+                                                            "{project.name}"
+                                                        </span>{' '}
+                                                        and all its records,
+                                                        issues, and settings.
+                                                        Please type{' '}
+                                                        <span className="rounded bg-red-500/10 px-1 font-mono text-red-500">
+                                                            {project.slug}
+                                                        </span>{' '}
+                                                        to confirm.
+                                                    </DialogDescription>
+                                                </DialogHeader>
+                                                <div className="space-y-4 py-4">
+                                                    <Input
+                                                        value={deleteConfirm}
+                                                        onChange={(e) =>
+                                                            setDeleteConfirm(
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                        placeholder={
+                                                            project.slug
+                                                        }
+                                                        className="border-red-500/20 bg-muted focus-visible:ring-red-500"
+                                                    />
+                                                    <Button
+                                                        variant="destructive"
+                                                        className="h-11 w-full text-[10px] font-black tracking-widest uppercase"
+                                                        disabled={
+                                                            deleteConfirm !==
+                                                            project.slug
+                                                        }
+                                                        onClick={
+                                                            handleDeleteProject
+                                                        }
+                                                    >
+                                                        Permanently Delete
+                                                        Project
+                                                    </Button>
+                                                </div>
+                                            </DialogContent>
+                                        </Dialog>
+                                    </CardContent>
+                                </Card>
+                            )}
                         </div>
                     </TabsContent>
 

@@ -107,3 +107,14 @@ test('the root template exposes a csrf token for the echo authorizer', function 
         ->assertOk()
         ->assertSee('name="csrf-token"', false);
 });
+
+test('the private channel checks current team membership for every role', function (TeamRole $role) {
+    useReverbBroadcaster();
+    [, $team, $project] = realtimeTenant();
+    $user = User::factory()->create();
+    $team->members()->attach($user, ['role' => $role->value]);
+    $channel = ['channel_name' => 'private-project.'.$project->id, 'socket_id' => '1234.5678'];
+    $this->actingAs($user)->postJson('/broadcasting/auth', $channel)->assertOk();
+    $team->members()->detach($user);
+    $this->postJson('/broadcasting/auth', $channel)->assertForbidden();
+})->with([TeamRole::Admin, TeamRole::Member]);

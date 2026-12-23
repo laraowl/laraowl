@@ -79,6 +79,7 @@ class IssueService
     {
         $oldStatus = $issue->status;
         $oldPriority = $issue->priority;
+        $oldAssignee = $issue->assigned_to;
 
         $issue->update($data);
 
@@ -91,7 +92,7 @@ class IssueService
         }
 
         // Track Assignee Change
-        if (array_key_exists('assigned_to', $data) && (int) $issue->assigned_to !== (int) $data['assigned_to']) {
+        if (array_key_exists('assigned_to', $data) && (int) $oldAssignee !== (int) $data['assigned_to']) {
             $newAssigneeId = $data['assigned_to'];
             $assigneeName = 'Unassigned';
 

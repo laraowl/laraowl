@@ -10,6 +10,7 @@ use App\Services\IssueService;
 use App\Support\ExceptionTrace;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -63,7 +64,7 @@ class IssueController extends Controller
         $validated = $request->validate([
             'status' => 'sometimes|string|in:open,resolved,ignored',
             'priority' => 'sometimes|string|in:none,low,medium,high,critical',
-            'assigned_to' => 'sometimes|nullable|exists:users,id',
+            'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists('team_members', 'user_id')->where('team_id', $current_team->id)],
         ]);
 
         $this->issueService->updateIssue($issue, $validated);

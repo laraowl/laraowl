@@ -98,43 +98,48 @@ Route::prefix('{current_team}/{project}')
         Route::get('security', [RecordController::class, 'index'])->name('security');
         Route::get('security/threats/{hash}', [RecordController::class, 'showSecurityDetails'])->name('security.show');
 
-        // Firewall Routes (Top Level)
-        Route::get('firewall', [FirewallController::class, 'overview'])->name('firewall.overview');
-        Route::get('firewall/traffic', [FirewallController::class, 'traffic'])->name('firewall.traffic');
-        Route::get('firewall/rules', [FirewallController::class, 'rules'])->name('firewall.rules');
-        Route::get('firewall/audit', [FirewallController::class, 'audit'])->name('firewall.audit');
+        Route::middleware('can:manage,project')->group(function () {
+            // Firewall Routes (Top Level)
+            Route::get('firewall', [FirewallController::class, 'overview'])->name('firewall.overview');
+            Route::get('firewall/traffic', [FirewallController::class, 'traffic'])->name('firewall.traffic');
+            Route::get('firewall/rules', [FirewallController::class, 'rules'])->name('firewall.rules');
+            Route::get('firewall/audit', [FirewallController::class, 'audit'])->name('firewall.audit');
 
-        // Firewall Actions
-        Route::patch('firewall/settings', [FirewallController::class, 'updateSettings'])->name('firewall.settings.update');
-        Route::post('firewall/attack-mode', [FirewallController::class, 'toggleAttackMode'])->name('firewall.attack-mode.toggle');
-        Route::post('firewall/rules/ip', [FirewallController::class, 'storeIpRule'])->name('firewall.rules.ip.store');
-        Route::delete('firewall/rules/ip/{rule_index}', [FirewallController::class, 'destroyIpRule'])->name('firewall.rules.ip.destroy');
+            // Firewall Actions
+            Route::patch('firewall/settings', [FirewallController::class, 'updateSettings'])->name('firewall.settings.update');
+            Route::post('firewall/attack-mode', [FirewallController::class, 'toggleAttackMode'])->name('firewall.attack-mode.toggle');
+            Route::post('firewall/rules/ip', [FirewallController::class, 'storeIpRule'])->name('firewall.rules.ip.store');
+            Route::delete('firewall/rules/ip/{rule_index}', [FirewallController::class, 'destroyIpRule'])->name('firewall.rules.ip.destroy');
+        });
 
         Route::get('cache', [RecordController::class, 'index'])->name('cache');
         Route::get('logs', [RecordController::class, 'index'])->name('logs');
 
-        // Integrations
-        Route::get('integrations', [IntegrationController::class, 'index'])->name('integrations.index');
-        Route::post('integrations', [IntegrationController::class, 'store'])->name('integrations.store');
-        Route::patch('integrations/{integration}', [IntegrationController::class, 'update'])->name('integrations.update');
-        Route::delete('integrations/{integration}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
-        Route::post('integrations/{integration}/test', [IntegrationController::class, 'test'])->name('integrations.test');
+        Route::middleware('can:manage,project')->group(function () {
+            // Integrations
+            Route::get('integrations', [IntegrationController::class, 'index'])->name('integrations.index');
+            Route::post('integrations', [IntegrationController::class, 'store'])->name('integrations.store');
+            Route::patch('integrations/{integration}', [IntegrationController::class, 'update'])->name('integrations.update');
+            Route::delete('integrations/{integration}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
+            Route::post('integrations/{integration}/test', [IntegrationController::class, 'test'])->name('integrations.test');
 
-        // Alert Rules
-        Route::get('alerts', [AlertRuleController::class, 'index'])->name('alerts.index');
-        Route::post('alerts', [AlertRuleController::class, 'store'])->name('alerts.store');
-        Route::patch('alerts/{rule}', [AlertRuleController::class, 'update'])->name('alerts.update');
-        Route::delete('alerts/{rule}', [AlertRuleController::class, 'destroy'])->name('alerts.destroy');
+            // Alert Rules
+            Route::get('alerts', [AlertRuleController::class, 'index'])->name('alerts.index');
+            Route::post('alerts', [AlertRuleController::class, 'store'])->name('alerts.store');
+            Route::patch('alerts/{rule}', [AlertRuleController::class, 'update'])->name('alerts.update');
+            Route::delete('alerts/{rule}', [AlertRuleController::class, 'destroy'])->name('alerts.destroy');
 
-        // Thresholds
-        Route::post('thresholds', [ThresholdController::class, 'store'])->name('thresholds.store');
-        Route::delete('thresholds/{threshold}', [ThresholdController::class, 'destroy'])->name('thresholds.destroy');
+            // Thresholds
+            Route::post('thresholds', [ThresholdController::class, 'store'])->name('thresholds.store');
+            Route::delete('thresholds/{threshold}', [ThresholdController::class, 'destroy'])->name('thresholds.destroy');
 
-        Route::patch('/', [ProjectController::class, 'update'])->name('projects.update');
-        Route::patch('cloudflare', [ProjectController::class, 'updateCloudflare'])->name('projects.cloudflare');
-        Route::delete('/', [ProjectController::class, 'destroy'])->name('projects.destroy');
+            Route::patch('/', [ProjectController::class, 'update'])->name('projects.update');
+            Route::patch('cloudflare', [ProjectController::class, 'updateCloudflare'])->name('projects.cloudflare');
 
-        Route::get('settings', [IntegrationController::class, 'index'])->name('project.settings');
+            Route::get('settings', [IntegrationController::class, 'index'])->name('project.settings');
+        });
+
+        Route::delete('/', [ProjectController::class, 'destroy'])->can('delete', 'project')->name('projects.destroy');
     });
 
 Route::prefix('{current_team}')
