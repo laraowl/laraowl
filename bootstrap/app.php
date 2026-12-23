@@ -11,7 +11,6 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // PHP 8.6 emits a create_sid compatibility notice while loading these handlers.
@@ -35,10 +34,6 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        if ($proxy = env('LARAOWL_TRUSTED_PROXY')) {
-            $middleware->trustProxies(at: $proxy, headers: Request::HEADER_X_FORWARDED_PROTO);
-        }
-
         $middleware->prepend(LimitIngestPayload::class);
         // Keep the source indentation supplied by the SDK.
         $middleware->trimStrings(except: [
