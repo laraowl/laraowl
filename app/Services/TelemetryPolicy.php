@@ -22,6 +22,8 @@ class TelemetryPolicy
     {
         IngestReceipts::prune();
         DB::table('event_receipts')->where('created_at', '<', now()->subDay())->delete();
+        DB::table('flow_health')->where('observed_ms', '<', FlowLedger::nowMs() - 86400000)->delete();
+        DB::table('flow_runs')->whereNull('check_ms')->where('updated_at', '<', now()->subDays(config('laraowl.flow_retention_days')))->delete();
         foreach (['delivery_inbox', 'delivery_outbox'] as $table) {
             DB::table($table)->whereNull('available_at')->where('created_at', '<', now()->subDays(config('laraowl.quarantine_days')))->delete();
         }

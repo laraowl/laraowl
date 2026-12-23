@@ -134,6 +134,9 @@ final class ExploreController
         $query->select('n.id', 'n.title', 'n.message', 'n.created_at as time', 'r.read_at')->orderByDesc('n.id');
         $format = static function ($notice) {
             $notice->time = CarbonImmutable::parse($notice->time)->toISOString();
+            if (str_starts_with($notice->title, 'Flow · ')) {
+                $notice->message = preg_replace('/^Fulfilment v[0-9]+ · /', 'Fulfilment · ', $notice->message);
+            }
 
             return $notice;
         };

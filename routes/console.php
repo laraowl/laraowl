@@ -10,6 +10,7 @@ Artisan::command('inspire', function () {
 
 use App\Services\DeliveryInbox;
 use App\Services\DeliveryOutbox;
+use App\Services\FlowLedger;
 use App\Services\TelemetryStore;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -54,3 +55,5 @@ Artisan::command('laraowl:retry-delivery {direction : inbox or outbox} {id}', fu
 Artisan::command('laraowl:backfill-traces {project} {--after=0} {--limit=500}', function () {
     $this->line((string) app(TelemetryStore::class)->backfill((int) $this->argument('project'), (int) $this->option('after'), (int) $this->option('limit')));
 });
+
+Schedule::call(fn () => app(FlowLedger::class)->scan())->name('flow-deadlines')->everyMinute()->withoutOverlapping(5);

@@ -1628,6 +1628,9 @@ export default function ProjectSettings({
                                                     <SelectItem value="performance_anomaly">
                                                         Performance anomaly
                                                     </SelectItem>
+                                                    <SelectItem value="flow_observation">
+                                                        Flow observation
+                                                    </SelectItem>
                                                     <SelectItem value="error_spike">
                                                         Error Spike Detected
                                                     </SelectItem>

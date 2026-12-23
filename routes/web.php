@@ -3,6 +3,7 @@
 use App\Http\Controllers\Projects\AlertRuleController;
 use App\Http\Controllers\Projects\ExploreController;
 use App\Http\Controllers\Projects\FirewallController;
+use App\Http\Controllers\Projects\FlowController;
 use App\Http\Controllers\Projects\IngestKeyController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
@@ -48,6 +49,7 @@ Route::prefix('{current_team}/{project}')
     ->group(function () {
         Route::get('dashboard', [RecordController::class, 'index'])->name('dashboard');
 
+        Route::get('flows/{run?}', FlowController::class)->whereNumber('run')->name('flows');
         Route::get('insights', InsightsController::class)->name('insights');
 
         Route::get('search', [ExploreController::class, 'search'])->name('project.search');

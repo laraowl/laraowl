@@ -11,6 +11,7 @@ import {
     LoaderCircle,
     Search,
     Tags,
+    Workflow,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -112,6 +113,7 @@ function SearchPanel({
               { label: 'Issues', path: '/issues', icon: AlertCircle },
               { label: 'Custom events', path: '/events', icon: Tags },
               { label: 'Storage analytics', path: '/storage', icon: HardDrive },
+              { label: 'Flows', path: '/flows', icon: Workflow },
           ].map((item) => ({
               ...item,
               group: 'Quick links',

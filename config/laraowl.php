@@ -2,6 +2,8 @@
 
 return [
     'quarantine_days' => max(1, (int) env('LARAOWL_QUARANTINE_DAYS', 7)),
+    'flow_per_minute' => max(1, (int) env('LARAOWL_FLOW_PER_MINUTE', 600)),
+    'flow_retention_days' => max(1, (int) env('LARAOWL_FLOW_RETENTION_DAYS', 90)),
     'otlp' => ['enabled' => env('LARAOWL_OTLP_TRACES', false), 'per_minute' => (int) env('LARAOWL_OTLP_PER_MINUTE', 120)],
     'intake' => [
         'max_bytes' => (int) env('LARAOWL_INGEST_MAX_BYTES', 8388608),

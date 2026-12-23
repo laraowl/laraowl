@@ -22,6 +22,7 @@ class AlertRuleController extends Controller
                 ['id' => 'success_rate_drop', 'name' => 'Success Rate Drop', 'description' => 'Alert when success rate falls below a threshold'],
                 ['id' => 'high_latency', 'name' => 'High Latency', 'description' => 'Alert when average response time exceeds a threshold'],
                 ['id' => 'performance_anomaly', 'name' => 'Performance anomaly', 'description' => 'Latency changes or sustained worker memory growth'],
+                ['id' => 'flow_observation', 'name' => 'Flow observation', 'description' => 'Report missing evidence, missed deadlines, explicit failures and corrections'],
                 ['id' => 'daily_summary', 'name' => 'Daily Summary', 'description' => 'Send a summary of activity every 24 hours'],
             ],
         ]);

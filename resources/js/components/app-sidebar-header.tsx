@@ -42,6 +42,7 @@ export function AppSidebarHeader({
             </div>
             <div className="flex shrink-0 items-center gap-1.5 md:gap-3">
                 {component !== 'dashboard/insights' &&
+                    component !== 'projects/flows/show' &&
                     !(
                         component === 'dashboard/explore' &&
                         props.mode === 'inbox'

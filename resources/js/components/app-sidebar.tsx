@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 
 import {
     LayoutGrid,
+    Workflow,
     HardDrive,
     Tags,
     AlertCircle,
@@ -86,6 +87,11 @@ export function AppSidebar() {
             title: 'Requests',
             href: withPeriod(`/${teamSlug}/${projectSlug}/requests`),
             icon: Activity,
+        },
+        {
+            title: 'Flows',
+            href: withPeriod(`/${teamSlug}/${projectSlug}/flows`),
+            icon: Workflow,
         },
         {
             title: 'Jobs',
