@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'quarantine_days' => max(1, (int) env('LARAOWL_QUARANTINE_DAYS', 7)),
     'scan_anomalies' => env('LARAOWL_SCAN_ANOMALIES', false),
     'queue_warning_size' => (int) env('LARAOWL_QUEUE_WARNING_SIZE', 500),
     'compress_ingest' => env('LARAOWL_COMPRESS_INGEST', true),

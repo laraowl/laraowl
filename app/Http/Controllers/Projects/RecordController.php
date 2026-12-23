@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\Record;
 use App\Models\Team;
 use App\Services\RecordService;
+use App\Services\TelemetryStore;
 use App\Support\ExceptionTrace;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -278,12 +279,7 @@ class RecordController extends Controller
         $traceId = $record->trace_id ?? ($record->payload['trace_id'] ?? null);
 
         if ($traceId) {
-            $relatedRecords = $project->records()
-                ->where('trace_id', $traceId)
-                ->where('id', '!=', $record->id)
-                ->orderBy('created_at')
-                ->limit(200)
-                ->get(['id', 'type', 'payload', 'created_at']);
+            $relatedRecords = app(TelemetryStore::class)->trace($project, $traceId, $record->id);
         }
 
         return Inertia::render('projects/records/show', [
