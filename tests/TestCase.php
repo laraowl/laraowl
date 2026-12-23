@@ -6,6 +6,7 @@ use App\Http\Middleware\CheckOnboarding;
 use Illuminate\Database\SQLiteConnection;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
 use Laravel\Fortify\Features;
 
 abstract class TestCase extends BaseTestCase
@@ -15,6 +16,7 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         $this->withoutVite();
+        Inertia::disableSsr(); // Keep feature tests independent of the local Vite server.
         $this->withoutMiddleware(CheckOnboarding::class);
 
         $connection = DB::connection();

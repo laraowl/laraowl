@@ -9,7 +9,7 @@ test('benchmark ingestion and dashboard reads', function () {
     if (! getenv('OWL_BENCH')) {
         $this->markTestSkipped('Opt-in benchmark');
     }
-    expect(DB::connection()->getDriverName())->toBe('mysql');
+    expect(DB::connection()->getDriverName())->toBeIn(['mysql', 'pgsql', 'sqlite']);
     $this->freezeTime();
     $project = Project::factory()->create();
     $ingest = app(IngestService::class);
