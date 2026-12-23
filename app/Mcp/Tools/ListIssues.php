@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Mcp\Concerns\ResolvesAccessibleProjects;
+use App\Mcp\Support\PayloadSanitizer;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -40,7 +41,7 @@ class ListIssues extends Tool
             ->limit((int) $request->get('limit', 25))
             ->get(['id', 'type', 'title', 'status', 'priority', 'occurrences_count', 'users_count', 'first_seen_at', 'last_seen_at']);
 
-        return Response::json($issues);
+        return Response::json(PayloadSanitizer::sanitize($issues->toArray()));
     }
 
     /**

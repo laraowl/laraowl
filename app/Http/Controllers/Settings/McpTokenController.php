@@ -18,7 +18,7 @@ class McpTokenController extends Controller
         return Inertia::render('settings/mcp-tokens', [
             'tokens' => $request->user()->tokens()
                 ->latest()
-                ->get(['id', 'name', 'last_used_at', 'created_at']),
+                ->get(['id', 'name', 'abilities', 'last_used_at', 'created_at']),
             'appUrl' => config('app.url'),
         ]);
     }
@@ -30,9 +30,11 @@ class McpTokenController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'access' => ['sometimes', 'in:read,triage'],
         ]);
 
-        $token = $request->user()->createToken($validated['name']);
+        $abilities = ($validated['access'] ?? 'triage') === 'read' ? ['mcp:read'] : ['mcp:read', 'mcp:triage'];
+        $token = $request->user()->createToken($validated['name'], $abilities);
 
         return back()->with('mcpToken', $token->plainTextToken);
     }

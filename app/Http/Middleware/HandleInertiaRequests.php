@@ -106,7 +106,7 @@ class HandleInertiaRequests extends Middleware
             'version' => Version::current(),
             'update' => fn () => $this->pendingUpdate($user),
             'flash' => [
-                'mcpToken' => fn () => $request->session()->get('mcpToken'),
+                'mcpToken' => fn () => $request->routeIs('mcp-tokens.index') ? $request->session()->pull('mcpToken') : null,
             ],
         ];
     }

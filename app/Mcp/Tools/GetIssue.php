@@ -49,9 +49,9 @@ class GetIssue extends Tool
             ->get(['id', 'user_id', 'type', 'content', 'created_at']);
 
         return Response::json([
-            'issue' => $issue->only(['id', 'project_id', 'type', 'title', 'message', 'status', 'priority', 'occurrences_count', 'users_count', 'first_seen_at', 'last_seen_at']),
+            'issue' => PayloadSanitizer::sanitize($issue->only(['id', 'project_id', 'type', 'title', 'message', 'status', 'priority', 'occurrences_count', 'users_count', 'first_seen_at', 'last_seen_at'])),
             'records' => $records,
-            'activities' => $activities,
+            'activities' => PayloadSanitizer::sanitize($activities->toArray()),
         ]);
     }
 

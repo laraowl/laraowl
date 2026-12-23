@@ -9,7 +9,7 @@ class IssueMcpToken extends Command
 {
     use ResolvesConsoleIdentifiers;
 
-    protected $signature = 'laraowl:mcp-token {user : User id or email} {--name=mcp : Token name}';
+    protected $signature = 'laraowl:mcp-token {user : User id or email} {--name=mcp : Token name} {--read-only : Disallow comments and status changes}';
 
     protected $description = 'Issue a Sanctum personal access token for MCP access';
 
@@ -25,7 +25,8 @@ class IssueMcpToken extends Command
             return self::FAILURE;
         }
 
-        $token = $user->createToken((string) $this->option('name'));
+        $abilities = $this->option('read-only') ? ['mcp:read'] : ['mcp:read', 'mcp:triage'];
+        $token = $user->createToken((string) $this->option('name'), $abilities);
 
         $this->info("Token for {$user->email}:");
         $this->line($token->plainTextToken);

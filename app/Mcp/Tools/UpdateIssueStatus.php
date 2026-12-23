@@ -25,6 +25,9 @@ class UpdateIssueStatus extends Tool
 
         /** @var User $user */
         $user = $request->user();
+        if ($user->currentAccessToken() && ! $user->tokenCan('mcp:triage')) {
+            return Response::error('This token has read-only access.');
+        }
         $projectIds = $this->accessibleProjects($user)->pluck('id');
 
         $issue = Issue::whereIn('project_id', $projectIds)
