@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AlertDelivery;
 use App\Models\Project;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -139,13 +140,22 @@ final class FlowLedger
             return;
         }
         $title = 'Flow · '.str_replace('_', ' ', $kind);
-        $message = "Fulfilment v1 · {$run->environment} · {$run->run_key}";
-        DB::table('project_notices')->insert(['project_id' => $run->project_id, 'title' => $title, 'message' => $message, 'created_at' => now()]);
+        $message = "Fulfilment · {$run->environment} · {$run->run_key}";
         $project = Project::findOrFail($run->project_id);
-        $rules = $project->alertRules()->where('event_type', 'flow_observation')->where('is_enabled', true)->with('integrations')->get();
-        foreach ($rules->pluck('integrations')->flatten()->unique('id') as $target) {
-            if ($target->project_id === $project->id && $target->is_enabled) {
-                DeliveryOutbox::stage($project->id, $target->id, [$title, $message, ['Observation' => $kind], null]);
+        $rules = $project->alertRules()->where('event_type', 'flow_observation')->with('integrations')->get();
+        if ($rules->isEmpty()) {
+            if (! AlertCenter::paused($project->id)) {
+                AlertDelivery::query()->insert(['target_type' => 'flow', 'target_id' => $run->id,
+                    'project_id' => $run->project_id, 'title' => $title, 'message' => $message, 'created_at' => now()]);
+            }
+
+            return;
+        }
+        $url = rtrim(config('app.url'), '/').route('flows', ['current_team' => $project->team, 'project' => $project, 'run' => $run->id], false);
+        foreach ($rules as $rule) {
+            if ($rule->is_enabled && AlertCenter::matches($rule->settings ?? [], $run->environment)) {
+                app(AlertService::class)->dispatchAlert($rule, $title, $message, ['Observation' => $kind], $url,
+                    subject: "flow:{$run->id}:{$kind}", flow: $run->id);
             }
         }
     }

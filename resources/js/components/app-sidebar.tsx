@@ -261,12 +261,12 @@ export function AppSidebar() {
 
                     <NavMain items={monitoringNavItems} label="Monitoring" />
 
-                    {canManageProject && (
+                    {projectSlug && (
                         <NavMain
                             items={[
                                 {
                                     title: 'Project Settings',
-                                    href: `/${teamSlug}/${projectSlug}/settings`,
+                                    href: `/${teamSlug}/${projectSlug}/settings${canManageProject ? '' : '?tab=alerts&section=preferences'}`,
                                     icon: Settings,
                                 },
                             ]}

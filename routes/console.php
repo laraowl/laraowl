@@ -8,6 +8,7 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+use App\Services\AlertService;
 use App\Services\DeliveryInbox;
 use App\Services\DeliveryOutbox;
 use App\Services\FlowLedger;
@@ -19,10 +20,22 @@ Schedule::command('projects:check-health')
     ->everyThirtySeconds()
     ->withoutOverlapping(5)
     ->runInBackground();
+Schedule::call(fn () => app(AlertService::class)->escalate())
+    ->name('escalate-active-issues')->everyMinute()->withoutOverlapping(5);
 Schedule::command('model:prune')->daily();
+Schedule::call(fn () => app(\App\Services\MemberMail::class)->daily())
+    ->name('daily-alert-digest')->dailyAt('08:00')->timezone('UTC')->withoutOverlapping(60);
+Schedule::call(function () {
+    \App\Models\AlertDelivery::query()->whereNull('available_at')->where('created_at', '<', now()->subDays(30))->delete();
+    \App\Models\AlertIncident::query()->where('resolved_at', '<', now()->subDays(30))->delete();
+})->name('prune-alert-history')->daily();
+
+if (! config('laraowl.managed_mail')) {
+    Schedule::command('laraowl:deliver-alerts')->everyFiveSeconds()->withoutOverlapping(5)->runInBackground();
+    Schedule::call(fn () => \App\Models\AlertDelivery::query()->email()->whereNull('available_at')
+        ->where('created_at', '<', now()->subDays(14))->delete())->daily();
+}
 Schedule::call(fn () => app(TelemetryPolicy::class)->prune())->name('prune-ingest-receipts')->hourly()->withoutOverlapping();
-Schedule::call(fn () => DB::table('project_notices')
-    ->where('created_at', '<', now()->subDays(30))->delete())->daily();
 Schedule::command('laraowl:update --check')->daily();
 
 $connection = config('queue.default');
@@ -38,15 +51,18 @@ if (config('laraowl.scan_anomalies')) {
 
 Schedule::call(fn () => app(DeliveryInbox::class)->recover())->name('recover-telemetry')->everyMinute()->withoutOverlapping(5);
 Schedule::call([DeliveryOutbox::class, 'recover'])->name('recover-notifications')->everyMinute()->withoutOverlapping(10);
-Schedule::call(fn () => DB::table('alert_gates')->where('until_at', '<', now())->delete())->daily();
+Schedule::call(fn () => \App\Models\AlertGate::query()->where('until_at', '<', now())->delete())->daily();
 
-Artisan::command('laraowl:retry-delivery {direction : inbox or outbox} {id}', function () {
+Artisan::command('laraowl:retry-delivery {direction : inbox, outbox or alert} {id}', function () {
     $name = $this->argument('direction');
-    if (! in_array($name, ['inbox', 'outbox'], true)) {
+    if (! in_array($name, ['inbox', 'outbox', 'alert'], true)) {
         return 1;
     }
-    $count = DB::table('delivery_'.$name)->where('id', $this->argument('id'))->whereNull('available_at')
-        ->update(['available_at' => now(), 'attempts' => 0]);
+    $alert = $name === 'alert';
+    $query = $alert ? \App\Models\AlertDelivery::query()->integrations()->where('status', 'failed')->whereNotNull('payload')
+        : DB::table('delivery_'.$name);
+    $count = $query->where('id', $this->argument('id'))->whereNull('available_at')
+        ->update(['available_at' => now(), 'attempts' => 0] + ($alert ? ['status' => 'queued'] : []));
     $this->info("Requeued $count delivery.");
 
     return $count ? 0 : 1;

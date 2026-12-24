@@ -5,7 +5,6 @@ namespace App\Console\Commands;
 use App\Models\Heartbeat;
 use App\Models\Project;
 use App\Services\AlertService;
-use App\Services\IntegrationService;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
@@ -121,7 +120,7 @@ class CheckProjectUptime extends Command
         // Trigger Alert if status recovered to 'up'
         if ($status === 'up' && $previousStatus === 'down') {
             $this->info("Project {$project->name} is back UP.");
-            $this->notifyRecovery($project, $alertService);
+            $alertService->recovered($project, 'uptime_down', 'Your project is responding again.');
         }
     }
 
@@ -135,35 +134,6 @@ class CheckProjectUptime extends Command
             $heartbeat->update(['status' => 'failing']);
             $alertService->notifyHeartbeatFailed($heartbeat);
             $this->warn("Heartbeat '{$heartbeat->name}' for project '{$heartbeat->project->name}' failed.");
-        }
-    }
-
-    protected function notifyRecovery(Project $project, AlertService $alertService): void
-    {
-        $rules = $project->alertRules()
-            ->where('event_type', 'uptime_down')
-            ->where('is_enabled', true)
-            ->with('integrations')
-            ->get();
-
-        foreach ($rules as $rule) {
-            foreach ($rule->integrations as $integration) {
-                if (! $integration->is_enabled) {
-                    continue;
-                }
-
-                app(IntegrationService::class)->send(
-                    $integration,
-                    "✅ Project Back Online: {$project->name}",
-                    'Your project is responding correctly again.',
-                    [
-                        'Project' => $project->name,
-                        'URL' => $project->url,
-                        'Status' => 'UP',
-                    ],
-                    $project->dashboardUrl()
-                );
-            }
         }
     }
 }

@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Events\ProjectAlert;
+use App\Services\MemberMail;
 use Carbon\CarbonImmutable;
 use Illuminate\Queue\Events\QueueBusy;
 use Illuminate\Support\Facades\Date;
@@ -27,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
 
+        Event::listen(ProjectAlert::class, MemberMail::class);
         Event::listen(QueueBusy::class, function ($event) {
             logger()->warning('Queue backlog threshold reached', [
                 'connection' => $event->connectionName,

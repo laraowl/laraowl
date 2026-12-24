@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Mcp\Concerns\ResolvesAccessibleProjects;
 use App\Models\Issue;
 use App\Models\User;
+use App\Services\IssueService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -42,14 +43,7 @@ class UpdateIssueStatus extends Tool
         $to = $request->get('status');
 
         if ($from !== $to) {
-            $issue->update(['status' => $to]);
-
-            $issue->activities()->create([
-                'user_id' => $user->id,
-                'type' => 'status_change',
-                'content' => "Status changed from {$from} to {$to}.",
-                'metadata' => ['from' => $from, 'to' => $to],
-            ]);
+            app(IssueService::class)->updateIssue($issue, ['status' => $to]);
         }
 
         return Response::json(['id' => $issue->id, 'status' => $to]);

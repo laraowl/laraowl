@@ -202,10 +202,16 @@ export function IssueTable({
                                 </Link>
                             </TableCell>
                             <TableCell className="hidden text-right font-mono text-sm text-foreground sm:table-cell">
-                                {formatCompactNumber(issue.records_count || 0)}
+                                {formatCompactNumber(
+                                    issue.episode_start
+                                        ? issue.episode_count
+                                        : (issue.records_count ?? 0),
+                                )}
                             </TableCell>
                             <TableCell className="hidden text-right font-mono text-sm text-foreground lg:table-cell">
-                                1
+                                {issue.users_count == null
+                                    ? '—'
+                                    : formatCompactNumber(issue.users_count)}
                             </TableCell>
                             <TableCell className="hidden text-right text-xs whitespace-nowrap text-muted-foreground xl:table-cell">
                                 {issue.created_at

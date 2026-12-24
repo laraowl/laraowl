@@ -63,32 +63,32 @@ test('a failed alert retries outside ingestion without double counting', functio
     $body = ['t' => 'exception', 'class' => 'Example', 'message' => 'Test'];
     $this->withToken($project->api_token)->withHeader('X-Laraowl-Batch-Id', (string) Str::uuid());
     $this->postJson('/api/records', $body)->assertOk();
-    $this->assertDatabaseCount('delivery_outbox', 1);
+    expect(DB::table('alert_deliveries')->where('transport', 'integration')->whereNotNull('available_at')->count())->toBe(1);
     $this->postJson('/api/ingest', $body)->assertOk();
     $this->travel(3)->minutes();
     DeliveryOutbox::recover();
     DeliveryOutbox::recover();
     expect($levels)->toBe([$start, $start]);
-    $this->assertDatabaseCount('delivery_outbox', 0);
+    $this->assertDatabaseHas('alert_deliveries', ['transport' => 'integration', 'status' => 'sent', 'payload' => null, 'available_at' => null]);
     $this->assertDatabaseCount('records', 1);
-    $this->assertDatabaseCount('project_notices', 1);
+    expect(DB::table('alert_deliveries')->where('transport', 'inbox')->count())->toBe(1);
 });
 
 test('expired leases recover a committed notification once and active leases survive cleanup', function () {
     $project = Project::factory()->create();
     $target = $project->integrations()->create(['type' => 'webhook', 'name' => 'fixture', 'data' => ['url' => 'https://fixture.invalid/hook'], 'is_enabled' => true]);
     Http::fake(['*' => Http::response('', 200)]);
-    $intent = ['project_id' => $project->id, 'integration_id' => $target->id, 'body' => json_encode(['Title', 'Message']), 'created_at' => now()->subDays(9), 'lease' => (string) Str::uuid()];
-    DB::table('delivery_outbox')->insert([['available_at' => now()->addMinute()] + $intent, ['available_at' => null] + $intent]);
+    $intent = ['project_id' => $project->id, 'integration_id' => $target->id, 'transport' => 'integration', 'status' => 'queued', 'payload' => json_encode(['Title', 'Message']), 'created_at' => now()->subDays(9), 'lease' => (string) Str::uuid()];
+    DB::table('alert_deliveries')->insert([['available_at' => now()->addMinute()] + $intent, ['available_at' => null] + $intent]);
     app(TelemetryPolicy::class)->prune();
     DeliveryOutbox::recover();
     Http::assertNothingSent();
-    $this->assertDatabaseCount('delivery_outbox', 1);
+    expect(DB::table('alert_deliveries')->where('transport', 'integration')->whereNotNull('available_at')->count())->toBe(1);
     $this->travel(2)->minutes();
     DeliveryOutbox::recover();
     DeliveryOutbox::recover();
     Http::assertSentCount(1);
-    $this->assertDatabaseCount('delivery_outbox', 0);
+    $this->assertDatabaseHas('alert_deliveries', ['transport' => 'integration', 'status' => 'sent', 'payload' => null, 'available_at' => null]);
 });
 
 test('quarantined inbox work can be retried without changing its original identity', function () {

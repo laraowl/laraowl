@@ -10,7 +10,8 @@ if (typeof window !== 'undefined') {
         window.Echo = new Echo({
             broadcaster: 'reverb',
             key: reverbAppKey,
-            wsHost: import.meta.env.VITE_REVERB_HOST,
+            wsHost:
+                import.meta.env.VITE_REVERB_HOST || window.location.hostname,
             wsPort: import.meta.env.VITE_REVERB_PORT ?? 8080,
             wssPort: import.meta.env.VITE_REVERB_PORT ?? 443,
             forceTLS:

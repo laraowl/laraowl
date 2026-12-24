@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Projects;
 
+use App\Models\AlertDelivery;
+use App\Models\AlertRead;
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\Team;
+use App\Services\NoticeLinks;
 use App\Services\RollupWriter;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -125,13 +128,13 @@ final class ExploreController
     public function inbox(Request $request, Team $current_team, Project $project): Response|JsonResponse
     {
         $user = $request->user()->id;
-        $query = DB::table('project_notices as n')->where('n.project_id', $project->id)
-            ->leftJoin('project_notice_reads as r', fn ($join) => $join->on('n.id', '=', 'r.notice_id')->where('r.user_id', $user));
+        $query = AlertDelivery::query()->from('alert_deliveries as n')->toBase()->where('n.transport', 'inbox')->where('n.project_id', $project->id)
+            ->leftJoin('alert_reads as r', fn ($join) => $join->on('n.id', '=', 'r.notice_id')->where('r.user_id', $user));
         $unread = (clone $query)->whereNull('r.read_at')->count();
         if ($request->wantsJson() && $request->boolean('count')) {
             return response()->json(['unread' => $unread]);
         }
-        $query->select('n.id', 'n.title', 'n.message', 'n.created_at as time', 'r.read_at')->orderByDesc('n.id');
+        $query->select('n.id', 'n.target_type', 'n.target_id', 'n.title', 'n.message', 'n.created_at as time', 'r.read_at')->orderByDesc('n.id');
         $format = static function ($notice) {
             $notice->time = CarbonImmutable::parse($notice->time)->toISOString();
             if (str_starts_with($notice->title, 'Flow · ')) {
@@ -153,6 +156,8 @@ final class ExploreController
                 $pending = $pending->concat($older);
             }
 
+            NoticeLinks::decorate($items->merge($pending)->unique('id'), $current_team, $project);
+
             return response()->json(['unread' => $unread, 'items' => $items, 'pending' => $pending]);
         }
 
@@ -165,27 +170,37 @@ final class ExploreController
             'results' => $query->simplePaginate(25)->withQueryString()->through($format),
         ];
 
+        NoticeLinks::decorate($inbox['results']->getCollection(), $current_team, $project);
+
         return $request->wantsJson() ? response()->json($inbox) : Inertia::render('dashboard/explore', ['mode' => 'inbox'] + $inbox);
     }
 
     public function readAll(Request $request, Team $current_team, Project $project): JsonResponse
     {
         $data = $request->validate(['through' => ['required', 'integer', 'min:1']]);
-        $notices = DB::table('project_notices')->where('project_id', $project->id)
+        $notices = AlertDelivery::query()->inbox()->toBase()->where('project_id', $project->id)
             ->where('id', '<=', $data['through'])
             ->selectRaw('id, ?, ?', [$request->user()->id, now()]);
 
-        DB::table('project_notice_reads')->insertOrIgnoreUsing(['notice_id', 'user_id', 'read_at'], $notices);
+        AlertRead::query()->insertOrIgnoreUsing(['notice_id', 'user_id', 'read_at'], $notices);
 
         return response()->json(['ok' => true]);
     }
 
     public function read(Request $request, Team $current_team, Project $project, int $notice): RedirectResponse|JsonResponse
     {
-        $request->validate(['read' => 'required|accepted']);
-        abort_unless(DB::table('project_notices')->where('project_id', $project->id)->where('id', $notice)->exists(), 404);
+        $request->validate(['read' => 'required|accepted', 'open' => 'sometimes|boolean']);
+        $row = AlertDelivery::query()->inbox()->toBase()->where('project_id', $project->id)->where('id', $notice)
+            ->first(['id', 'title', 'target_type', 'target_id', 'created_at as time']);
+        abort_unless($row, 404);
         $key = ['notice_id' => $notice, 'user_id' => $request->user()->id];
-        DB::table('project_notice_reads')->insertOrIgnore($key + ['read_at' => now()]);
+        AlertRead::query()->insertOrIgnore($key + ['read_at' => now()]);
+
+        if ($request->boolean('open')) {
+            NoticeLinks::decorate(collect([$row]), $current_team, $project);
+
+            return redirect($row->href, 303);
+        }
 
         return $request->wantsJson() ? response()->json(['ok' => true]) : back();
     }

@@ -55,7 +55,7 @@ test('a deadline is observed once and corrected by business time', function (boo
     $ledger->scan();
     expect(DB::table('flow_runs')->sole()->state)->toBe($late ? 'completed_late' : 'completed')
         ->and(DB::table('flow_observations')->orderBy('id')->pluck('kind')->all())->toBe(['telemetry_gap', 'overdue_unconfirmed', $late ? 'completed_late' : 'corrected_on_time']);
-    $this->assertDatabaseCount('project_notices', 3);
+    expect(DB::table('alert_deliveries')->where('transport', 'inbox')->count())->toBe(3);
 })->with([true, false]);
 
 test('critical flow admission is independent and failure requires explicit evidence', function () {
@@ -104,7 +104,8 @@ test('flow versions stay internal when displaying saved inbox messages', functio
     $run = $ledger->record($this->project, $this->event);
     $ledger->record($this->project, ['step' => 'failed', 'event_id' => 'failed'] + $this->event);
     $path = '/'.$this->owner->currentTeam->slug.'/'.$this->project->slug.'/inbox';
-    $this->actingAs($this->owner)->getJson($path.'?preview=1')->assertJsonPath('items.0.message', 'Fulfilment · test · demo-3');
+    $this->actingAs($this->owner)->getJson($path.'?preview=1')->assertJsonPath('items.0.message', 'Fulfilment · test · demo-3')
+        ->assertJsonPath('items.0.href', dirname($path).'/flows/'.$run->id);
     $this->get($path)->assertInertia(fn ($page) => $page->where('results.data.0.message', 'Fulfilment · test · demo-3'));
     $this->assertDatabaseHas('flow_runs', ['id' => $run->id, 'version' => FlowLedger::VERSION]);
 });

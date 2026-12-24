@@ -3,13 +3,14 @@
 namespace App\Services;
 
 use App\Events\TelemetryBatchRecorded;
-use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\RecordRollup;
 use App\Models\Threshold;
+use App\Support\ExceptionIdentity;
 use App\Support\NativeBatch;
 use App\Support\TelemetryPrivacy;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -73,6 +74,7 @@ class IngestService
             // Keep all chunks in the same minute even when a batch crosses a boundary.
             $seenAt = now();
             $exceptions = 0;
+            $failedJobs = [];
 
             foreach ($records as $data) {
                 $type = $data['t'] ?? null;
@@ -80,11 +82,13 @@ class IngestService
                     continue;
                 }
 
+                [$group, $root] = $type === 'exception' ? $this->exceptionKeys($data) : [null, null];
                 $record = new Record([
                     'project_id' => $project->id,
                     'type' => $type,
                     'payload' => $data,
-                    'fingerprint' => $this->calculateFingerprint($type, $data),
+                    'fingerprint' => $group === null ? $this->calculateFingerprint($type, $data)
+                        : $this->exceptionFingerprint($data, $group),
                     'user_key' => $this->rollupWriter->rawUserKeyFor($data),
                     'ip' => $this->rollupWriter->ipFor($data),
                     'trace_id' => $this->rollupWriter->traceIdFor($data),
@@ -107,6 +111,11 @@ class IngestService
                     'created_at' => $seenAt,
                 ];
 
+                if ($type === 'job-attempt' && ($data['status'] ?? null) === 'failed') {
+                    $key = json_encode([$record->environment_name, is_string($data['name'] ?? null) ? mb_substr($data['name'], 0, 150) : null]);
+                    $failedJobs[$key] ??= [$record, 0];
+                    $failedJobs[$key][1]++;
+                }
                 $threshold = $this->exceededThreshold($project, $type, $data);
                 $finding = $type === 'request' ? $this->securityService->inspectRequest($project, $data) : null;
 
@@ -127,7 +136,7 @@ class IngestService
 
                 if ($type === 'exception') {
                     $exceptions++;
-                    $this->handleException($project, $record);
+                    $this->handleException($project, $record, $group, $root);
                 }
 
                 if ($finding !== null) {
@@ -144,12 +153,16 @@ class IngestService
                         ['slug' => $beat['slug']],
                         ['name' => $beat['name'] ?? ucfirst($beat['slug']), 'interval_minutes' => $beat['interval'] ?? 15]
                     );
+                    $recovered = $heartbeat->status === 'failing';
                     $heartbeat->update([
                         'name' => $beat['name'] ?? $heartbeat->name,
                         'interval_minutes' => $beat['interval'] ?? $heartbeat->interval_minutes,
                         'last_seen_at' => $seenAt,
                         'status' => 'active',
                     ]);
+                    if ($recovered) {
+                        $this->alertService->recovered($project, 'heartbeat_failed', 'Heartbeat restored: '.$heartbeat->name, (string) $heartbeat->id);
+                    }
                 }
 
                 if ($threshold) {
@@ -160,6 +173,10 @@ class IngestService
             $flush();
 
             $this->rollupWriter->record($project, $batch);
+
+            foreach ($failedJobs as [$job, $count]) {
+                $this->alertService->failedJob($project, $job, $count);
+            }
 
             // After the rollups, so the batch that just arrived is counted,
             // and once for the batch rather than once per exception in it.
@@ -239,58 +256,40 @@ class IngestService
      */
     protected function handleSlowPerformance(Project $project, Record $record, $threshold): void
     {
-        $hash = md5('slow_performance_'.$threshold->type.'_'.$threshold->key);
+        $hash = md5('slow_performance_'.$threshold->type.'_'.$threshold->key.($record->environment_name ? '|'.$record->environment_name : ''));
         $title = 'Slow '.ucfirst($threshold->type).': '.$threshold->key;
         $durationMs = round($record->payload['duration'] / 1000, 2);
         $message = 'Duration: '.$durationMs.'ms (Threshold: '.$threshold->value.'ms)';
 
-        $issue = $project->issues()->firstOrCreate(
-            ['hash' => $hash],
-            [
-                'title' => $title,
-                'message' => $message,
-                'status' => 'open',
-                'first_seen_at' => now(),
-                'last_seen_at' => now(),
-            ]
-        );
-
-        $issue->increment('occurrences_count');
-        $issue->update([
-            'last_seen_at' => now(),
-            'message' => $message, // Update with latest duration
-        ]);
-
-        $record->update(['issue_id' => $issue->id]);
-
+        $issue = app(IssueImpact::class)->record($project, $record, $hash, null, 'performance', $title, $message);
         $this->alertService->notifySlowPerformance($issue);
     }
 
-    /**
-     * Group exceptions into unique issues based on hash.
-     */
-    protected function handleException(Project $project, Record $record): void
+    private function exceptionFingerprint(array $data, string $group): string
     {
-        $payload = $record->payload;
-        $hash = $payload['_group'] ?? md5($payload['class'].$payload['message'].($payload['file'] ?? '').($payload['line'] ?? ''));
+        // Preserve legacy named links. Native SDK hashes include the absolute release path.
+        $alias = $data['_group'] ?? null;
+        if (empty($data['file']) && empty($data['line']) && is_string($alias)
+            && preg_match('/^[a-zA-Z0-9._:-]{1,64}$/D', $alias) && ! preg_match('/^[a-f0-9]{32,64}$/iD', $alias)) {
+            return $alias;
+        }
 
-        $issue = $project->issues()->firstOrCreate(
-            ['hash' => $hash],
-            [
-                'title' => $payload['class'],
-                'message' => $payload['message'],
-                'status' => 'open',
-                'first_seen_at' => now(),
-                'last_seen_at' => now(),
-            ]
-        );
+        return $group;
+    }
 
-        $issue->increment('occurrences_count');
-        $issue->update(['last_seen_at' => now()]);
+    protected function exceptionKeys(array $data): array
+    {
+        return ExceptionIdentity::keys($data);
+    }
 
-        $record->update(['issue_id' => $issue->id]);
-
+    protected function handleException(Project $project, Record $record, string $group, ?string $root): void
+    {
+        $issue = app(IssueImpact::class)->record($project, $record, $group, $root,
+            'exception', $record->payload['class'], (string) $record->payload['message']);
         $this->alertService->notifyNewIssue($issue);
+        if ($record->release_name && $issue->status === 'open') {
+            $this->alertService->deployment($issue, $record->release_name);
+        }
     }
 
     /**
@@ -310,6 +309,27 @@ class IngestService
      */
     protected function detectErrorSpike(Project $project): void
     {
+        $rules = $project->alertRules()->where('event_type', 'error_spike')->where('is_enabled', true)->with('integrations')->get();
+        if ($rules->isNotEmpty()) {
+            $counts = [];
+            foreach ($rules as $rule) {
+                $settings = AlertCenter::settings($rule);
+                $window = max(1, (int) $settings['spike_window']);
+                $environment = $settings['environment'] ?? '';
+                $since = now()->subMinutes($window)->startOfMinute();
+                $count = $counts[$window.'|'.$environment] ??= $environment === ''
+                    ? (int) RecordRollup::where('project_id', $project->id)->where('type', 'exception')->where('bucket', '>=', $since)->sum('count')
+                    : $project->records()->where('type', 'exception')->whereRaw('lower(environment_name) = ?', [strtolower($environment)])->where('created_at', '>=', $since)->count();
+                if ($count >= $settings['spike_threshold'] && DeliveryOutbox::gate($rule->id, 'spike:'.$rule->id, $window * 60)) {
+                    $this->alertService->notifyErrorSpike($project, $count, $window, $rule);
+                }
+            }
+
+            return;
+        }
+        if (! isset($project->settings['spike_threshold'])) {
+            return;
+        }
         $windowMinutes = $project->settings['spike_window'] ?? 5;
         $threshold = $project->settings['spike_threshold'] ?? 50;
 
@@ -322,7 +342,7 @@ class IngestService
         if ($count >= $threshold) {
             // Avoid spamming - only alert once every window
             $lastAlert = $project->settings['last_spike_alert_at'] ?? null;
-            if (! $lastAlert || now()->diffInMinutes($lastAlert) >= $windowMinutes) {
+            if (! $lastAlert || Carbon::parse($lastAlert)->addMinutes($windowMinutes)->lte(now())) {
                 $this->alertService->notifyErrorSpike($project, $count, $windowMinutes);
 
                 // Update last alert time

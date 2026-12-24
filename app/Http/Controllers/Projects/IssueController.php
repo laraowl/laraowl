@@ -44,13 +44,28 @@ class IssueController extends Controller
      */
     public function show(Team $current_team, Project $project, Issue $issue): Response
     {
-        $issue->load(['assignee', 'records' => fn ($q) => $q->latest()->limit(1), 'activities.user']);
+        $issue->load(['assignee', 'records' => fn ($q) => $q->latest('id')->limit(1), 'activities.user']);
 
         if ($record = $issue->records->first()) {
             $record->payload = ExceptionTrace::normalize($record->payload);
         }
 
+        $incident = $issue->records()->where('id', '>=', $issue->episode_start ?? 0)->whereNotNull('trace_hex');
+        $issue->requests_count = $project->records()->where('type', 'request')
+            ->whereIn('trace_hex', (clone $incident)->select('trace_hex'))->count();
+        $traces = $incident->latest('id')->limit(20)->pluck('trace_hex')->unique();
+        $related = $project->issues()->where('id', '!=', $issue->id)
+            ->where(function ($q) use ($issue, $project, $traces) {
+                $q->whereIn('id', $project->records()->whereIn('trace_hex', $traces)->whereNotNull('issue_id')->select('issue_id'));
+                if ($issue->root_key) {
+                    $q->orWhere('root_key', $issue->root_key);
+                }
+            })->latest('last_seen_at')->limit(6)->get(['id', 'title', 'root_key', 'status'])
+            ->map(fn ($other) => ['id' => $other->id, 'title' => $other->title, 'status' => $other->status,
+                'reason' => $other->root_key && $other->root_key === $issue->root_key ? 'Same call site' : 'Shared trace']);
+
         return Inertia::render('projects/issues/show', [
+            'related' => $related,
             'issue' => $issue,
             'team_members' => $current_team->members,
         ]);

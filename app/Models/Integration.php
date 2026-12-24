@@ -6,6 +6,15 @@ use Illuminate\Database\Eloquent\Model;
 
 class Integration extends Model
 {
+    protected static function booted(): void
+    {
+        static::addGlobalScope('managed_mail', function ($query) {
+            if (config('laraowl.managed_mail')) {
+                $query->where('integrations.type', '!=', 'email');
+            }
+        });
+    }
+
     protected $fillable = [
         'project_id',
         'name',

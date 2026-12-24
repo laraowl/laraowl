@@ -24,7 +24,7 @@ class CreateProject
         $project->legacy_token_revoked_at = now();
         $project->save();
 
-        $integration = $project->integrations()->create([
+        $integration = config('laraowl.managed_mail') ? null : $project->integrations()->create([
             'name' => 'Default Email',
             'type' => 'email',
             'data' => ['email' => $alertEmail],
@@ -33,7 +33,9 @@ class CreateProject
 
         foreach ($this->defaultAlertRules() as $ruleData) {
             $rule = $project->alertRules()->create($ruleData + ['is_enabled' => true]);
-            $rule->integrations()->attach($integration->id);
+            if ($integration) {
+                $rule->integrations()->attach($integration->id);
+            }
         }
 
         return $project;
@@ -48,7 +50,12 @@ class CreateProject
             [
                 'name' => 'Critical Exceptions',
                 'event_type' => 'new_exception',
-                'settings' => ['frequency' => 'immediate'],
+                'settings' => ['min_priority' => 'critical'],
+            ],
+            [
+                'name' => 'Unusual performance and error rates',
+                'event_type' => 'performance_anomaly',
+                'settings' => ['throttle_period' => 900],
             ],
             [
                 'name' => 'Site DOWN Alert',
@@ -58,10 +65,15 @@ class CreateProject
             [
                 'name' => 'Error Spike Detected',
                 'event_type' => 'error_spike',
-                'settings' => ['threshold' => 50, 'period' => 1],
+                'settings' => ['spike_threshold' => 50, 'spike_window' => 5],
             ],
             [
                 'name' => 'Background Job Failed',
+                'event_type' => 'job_failed',
+                'settings' => ['throttle_period' => 900],
+            ],
+            [
+                'name' => 'Missed heartbeat',
                 'event_type' => 'heartbeat_failed',
                 'settings' => ['frequency' => 'immediate'],
             ],

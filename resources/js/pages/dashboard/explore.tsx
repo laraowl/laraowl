@@ -514,6 +514,7 @@ function ExploreContent(props: Props) {
                 <div className={panel}>
                     {results.data.length ? (
                         <NoticeList
+                            path={path}
                             items={results.data}
                             onRead={(item) =>
                                 router.patch(

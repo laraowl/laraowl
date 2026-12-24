@@ -6,76 +6,102 @@ use App\Http\Controllers\Controller;
 use App\Models\AlertRule;
 use App\Models\Project;
 use App\Models\Team;
+use App\Services\AlertCenter;
+use App\Services\MemberMail;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Inertia\Inertia;
+use Illuminate\Validation\ValidationException;
 
 class AlertRuleController extends Controller
 {
-    public function index(Team $current_team, Project $project)
+    public const EVENTS = [
+        'new_exception' => 'New exception', 'high_latency' => 'High latency',
+        'error_spike' => 'Error spike', 'performance_anomaly' => 'Performance anomaly',
+        'uptime_down' => 'Site outage', 'heartbeat_failed' => 'Missed heartbeat',
+        'flow_observation' => 'Flow observation', 'job_failed' => 'Failed job', 'deployment_error' => 'Release exception',
+    ];
+
+    public const SETTINGS = ['occurrence_threshold', 'time_window', 'throttle_period', 'escalate_after', 'email_enabled', 'inbox_enabled', 'min_priority', 'min_users', 'environment', 'spike_threshold', 'spike_window', 'admin_escalation'];
+
+    private function save(Request $request, Project $project, ?AlertRule $rule = null)
     {
-        return Inertia::render('projects/alerts/index', [
-            'rules' => $project->alertRules()->with(['integrations' => fn ($q) => $q->where('integrations.project_id', $project->id)])->get(),
-            'integrations' => $project->integrations()->where('is_enabled', true)->get(),
-            'event_types' => [
-                ['id' => 'new_exception', 'name' => 'New Exception', 'description' => 'Alert when a new type of exception is detected'],
-                ['id' => 'success_rate_drop', 'name' => 'Success Rate Drop', 'description' => 'Alert when success rate falls below a threshold'],
-                ['id' => 'high_latency', 'name' => 'High Latency', 'description' => 'Alert when average response time exceeds a threshold'],
-                ['id' => 'performance_anomaly', 'name' => 'Performance anomaly', 'description' => 'Latency changes or sustained worker memory growth'],
-                ['id' => 'flow_observation', 'name' => 'Flow observation', 'description' => 'Report missing evidence, missed deadlines, explicit failures and corrections'],
-                ['id' => 'daily_summary', 'name' => 'Daily Summary', 'description' => 'Send a summary of activity every 24 hours'],
-            ],
+        $target = Rule::exists('integrations', 'id')->where('project_id', $project->id);
+        if (config('laraowl.managed_mail')) {
+            $target->whereNot('type', 'email');
+        }
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'event_type' => $rule ? ['sometimes', Rule::in([$rule->event_type])] : ['required', Rule::in(array_keys(self::EVENTS))],
+            'is_enabled' => $rule ? 'required|boolean' : 'sometimes|boolean',
+            'settings' => ['sometimes', 'array:'.implode(',', self::SETTINGS)],
+            'settings.environment' => 'nullable|string|max:64|regex:/^[A-Za-z0-9_.-]+$/',
+            'settings.min_priority' => 'sometimes|in:low,medium,high,critical',
+            'settings.min_users' => 'sometimes|integer|min:0|max:1000000',
+            'settings.spike_threshold' => 'sometimes|integer|min:1|max:10000000',
+            'settings.spike_window' => 'sometimes|integer|min:1|max:1440',
+            'settings.admin_escalation' => 'sometimes|boolean',
+            'settings.inbox_enabled' => 'sometimes|boolean',
+            'settings.email_enabled' => 'sometimes|boolean',
+            'settings.escalate_after' => 'sometimes|integer|min:0|max:10080',
+            'settings.time_window' => 'sometimes|integer|min:0|max:525600',
+            'settings.throttle_period' => 'sometimes|integer|min:0|max:31536000',
+            'settings.occurrence_threshold' => 'sometimes|integer|min:1|max:1000000',
+            'integration_ids' => 'sometimes|array',
+            'integration_ids.*' => ['integer', 'distinct', $target],
         ]);
+        $settings = array_replace($rule?->settings ?? [], $data['settings'] ?? []);
+        $type = $data['event_type'] ?? $rule->event_type;
+        if ($type === 'new_exception' && $data['name'] === 'Critical Exceptions') {
+            $settings['min_priority'] ??= 'critical';
+        }
+        if (isset($settings['environment'])) {
+            $settings['environment'] = strtolower($settings['environment']);
+        }
+        $ids = $data['integration_ids'] ?? $rule?->integrations()->where('integrations.project_id', $project->id)->pluck('integrations.id')->all() ?? [];
+        if (! ($settings['email_enabled'] ?? true) && $ids) {
+            $ids = $project->integrations()->whereKey($ids)->where('type', '!=', 'email')->pluck('id')->all();
+        }
+        if (! ($settings['email_enabled'] ?? true) && ! ($settings['inbox_enabled'] ?? true) && ! $ids && ($data['is_enabled'] ?? true)) {
+            throw ValidationException::withMessages(['integration_ids' => 'Choose at least one notification channel.']);
+        }
+        if ($request->routeIs('alerts.preview')) {
+            $sample = $request->validate(['sample.users' => 'required|integer|min:0', 'sample.count' => 'required|integer|min:0',
+                'sample.priority' => 'required|in:low,medium,high,critical', 'sample.environment' => 'nullable|string|max:64'])['sample'];
+            $issue = in_array($data['event_type'], ['new_exception', 'high_latency'], true);
+            $spike = $data['event_type'] === 'error_spike';
+            $count = $spike ? ($settings['spike_threshold'] ?? 50) : ($issue ? ($settings['occurrence_threshold'] ?? 1) : 1);
+            $match = $sample['count'] >= $count && AlertCenter::matches($settings, $sample['environment'] ?? null,
+                $issue ? $sample['priority'] : null, $sample['users']);
+            $channels = $project->integrations()->whereKey($ids)->where('is_enabled', true)->pluck('name')->all();
+            if ($settings['inbox_enabled'] ?? true) {
+                $channels[] = 'Inbox';
+            }
+            if ($settings['email_enabled'] ?? true) {
+                $mail = app(MemberMail::class);
+                $n = $mail->members()->where('p.id', $project->id)->get()->filter(fn ($m) => $mail->flags($m)[$data['event_type']] ?? false)->count();
+                $channels[] = $mail->ready() ? "Email ($n subscribers)" : 'Email unavailable';
+            }
+
+            return response()->json(['matches' => $match, 'paused' => ! ($data['is_enabled'] ?? true) ? 'Rule disabled' : AlertCenter::paused($project->id), 'channels' => $channels]);
+        }
+        DB::transaction(function () use ($rule, $project, $data, $settings, $ids) {
+            $model = $rule ?? $project->alertRules()->make(['event_type' => $data['event_type']]);
+            $model->fill(['name' => $data['name'], 'settings' => $settings, 'is_enabled' => $data['is_enabled'] ?? true])->save();
+            $model->integrations()->sync($ids);
+        });
+
+        return back()->with('success', 'Alert rule saved.');
     }
 
     public function store(Request $request, Team $current_team, Project $project)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'event_type' => 'required|string',
-            'settings' => 'nullable|array',
-            'integration_ids' => 'nullable|array',
-            'integration_ids.*' => ['integer', 'distinct', Rule::exists('integrations', 'id')->where('project_id', $project->id)],
-        ]);
-
-        try {
-            $rule = $project->alertRules()->create([
-                'name' => $validated['name'],
-                'event_type' => $validated['event_type'],
-                'settings' => $validated['settings'] ?? [],
-            ]);
-
-            if (! empty($validated['integration_ids'])) {
-                $rule->integrations()->sync($validated['integration_ids']);
-            }
-
-            return back()->with('success', 'Alert rule created successfully.');
-        } catch (\Exception $e) {
-            \Log::error('Failed to save alert rule: '.$e->getMessage());
-
-            return back()->withErrors(['error' => 'Unable to save alert rule.']);
-        }
+        return $this->save($request, $project);
     }
 
     public function update(Request $request, Team $current_team, Project $project, AlertRule $rule)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'settings' => 'required|array',
-            'is_enabled' => 'required|boolean',
-            'integration_ids' => 'array',
-            'integration_ids.*' => ['integer', 'distinct', Rule::exists('integrations', 'id')->where('project_id', $project->id)],
-        ]);
-
-        $rule->update([
-            'name' => $validated['name'],
-            'settings' => $validated['settings'],
-            'is_enabled' => $validated['is_enabled'],
-        ]);
-
-        $rule->integrations()->sync($validated['integration_ids'] ?? []);
-
-        return back()->with('success', 'Alert rule updated successfully.');
+        return $this->save($request, $project, $rule);
     }
 
     public function destroy(Team $current_team, Project $project, AlertRule $rule)

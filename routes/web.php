@@ -1,23 +1,38 @@
 <?php
 
+use App\Http\Controllers\Projects\AlertPreferencesController;
 use App\Http\Controllers\Projects\AlertRuleController;
 use App\Http\Controllers\Projects\ExploreController;
 use App\Http\Controllers\Projects\FirewallController;
 use App\Http\Controllers\Projects\FlowController;
 use App\Http\Controllers\Projects\IngestKeyController;
+use App\Http\Controllers\Projects\AlertScheduleController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
 use App\Http\Controllers\Projects\IssueController;
 use App\Http\Controllers\Projects\ProjectController;
+use App\Http\Controllers\Projects\ProjectSettingsController;
 use App\Http\Controllers\Projects\RecordController;
 use App\Http\Controllers\Projects\ThresholdController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
+use App\Http\Controllers\UnsubscribeController;
+use App\Http\Middleware\CheckOnboarding;
 use App\Http\Middleware\EnsureProjectExists;
 use App\Http\Middleware\EnsureTeamMembership;
 use App\Models\Team;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+
+Route::match(['get', 'post'], 'mail/preferences/{membership}/{project}', [AlertPreferencesController::class, 'unsubscribe'])
+    ->withoutMiddleware(CheckOnboarding::class)->middleware(['signed:relative', 'throttle:20,1,mail-stop'])->name('alerts.unsubscribe');
+
+Route::get('settings/notifications', [AlertPreferencesController::class, 'legacy'])
+    ->middleware(['auth', 'verified'])->withoutMiddleware(CheckOnboarding::class)->name('alerts.legacy');
+
+Route::match(['get', 'post'], 'mail/unsubscribe/{destination}', UnsubscribeController::class)
+    ->withoutMiddleware(CheckOnboarding::class)
+    ->middleware(['signed:relative', 'throttle:20,1'])->name('mail.unsubscribe');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', function (Request $request) {
@@ -55,6 +70,11 @@ Route::prefix('{current_team}/{project}')
         Route::get('search', [ExploreController::class, 'search'])->name('project.search');
         Route::get('storage', [ExploreController::class, 'storage'])->name('project.storage');
         Route::get('events', [ExploreController::class, 'events'])->name('project.events');
+        Route::get('settings', [ProjectSettingsController::class, 'index'])->name('project.settings');
+        Route::get('alerts/preferences', [ProjectSettingsController::class, 'legacy'])->name('alerts.preferences');
+        Route::put('alerts/preferences', [AlertPreferencesController::class, 'update'])->middleware('throttle:30,1,mail-save')->name('alerts.preferences.update');
+        Route::post('alerts/preferences/test', [AlertPreferencesController::class, 'test'])->middleware('throttle:3,10,mail-test')->name('alerts.preferences.test');
+
         Route::get('inbox', [ExploreController::class, 'inbox'])->name('project.inbox');
         Route::patch('inbox/read-all', [ExploreController::class, 'readAll'])->name('project.inbox.read-all');
         Route::patch('inbox/{notice}', [ExploreController::class, 'read'])->whereNumber('notice')->name('project.inbox.read');
@@ -124,14 +144,16 @@ Route::prefix('{current_team}/{project}')
             Route::delete('ingest-keys/{key}', [IngestKeyController::class, 'destroy'])->where('key', 'legacy|[0-9]+')->name('ingest-keys.destroy');
 
             // Integrations
-            Route::get('integrations', [IntegrationController::class, 'index'])->name('integrations.index');
+            Route::get('integrations', [ProjectSettingsController::class, 'legacy'])->name('integrations.index');
             Route::post('integrations', [IntegrationController::class, 'store'])->name('integrations.store');
             Route::patch('integrations/{integration}', [IntegrationController::class, 'update'])->name('integrations.update');
             Route::delete('integrations/{integration}', [IntegrationController::class, 'destroy'])->name('integrations.destroy');
             Route::post('integrations/{integration}/test', [IntegrationController::class, 'test'])->name('integrations.test');
 
+            Route::post('alerts/preview', [AlertRuleController::class, 'store'])->middleware('throttle:30,1')->name('alerts.preview');
+            Route::put('alerts/schedule', [AlertScheduleController::class, 'schedule'])->name('alerts.schedule');
             // Alert Rules
-            Route::get('alerts', [AlertRuleController::class, 'index'])->name('alerts.index');
+            Route::get('alerts', [ProjectSettingsController::class, 'legacy'])->name('alerts.index');
             Route::post('alerts', [AlertRuleController::class, 'store'])->name('alerts.store');
             Route::patch('alerts/{rule}', [AlertRuleController::class, 'update'])->name('alerts.update');
             Route::delete('alerts/{rule}', [AlertRuleController::class, 'destroy'])->name('alerts.destroy');
@@ -142,8 +164,6 @@ Route::prefix('{current_team}/{project}')
 
             Route::patch('/', [ProjectController::class, 'update'])->name('projects.update');
             Route::patch('cloudflare', [ProjectController::class, 'updateCloudflare'])->name('projects.cloudflare');
-
-            Route::get('settings', [IntegrationController::class, 'index'])->name('project.settings');
         });
 
         Route::delete('/', [ProjectController::class, 'destroy'])->can('delete', 'project')->name('projects.destroy');

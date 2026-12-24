@@ -1,4 +1,4 @@
-import { Head, useForm, usePage, router } from '@inertiajs/react';
+import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import {
     User as UserIcon,
@@ -32,9 +32,11 @@ import AppLayout from '@/layouts/app-layout';
 
 export default function IssueShow({
     issue,
+    related = [],
     team_members,
 }: {
     issue: any;
+    related?: { id: number; title: string; status: string; reason: string }[];
     team_members: any;
 }) {
     const { props }: any = usePage();
@@ -139,6 +141,66 @@ export default function IssueShow({
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
                 {/* Main Content */}
                 <div className="space-y-8 lg:col-span-8">
+                    {issue.episode_start && (
+                        <section
+                            aria-label="Issue impact"
+                            className="overflow-hidden rounded-2xl border border-border bg-card"
+                        >
+                            <div className="grid grid-cols-2 gap-5 p-5 sm:grid-cols-5">
+                                {[
+                                    ['Occurrences', issue.episode_count],
+                                    ['Affected users', issue.users_count],
+                                    ['Distinct traces', issue.traces_count],
+                                    ['Linked requests', issue.requests_count],
+                                    ['Regressions', issue.regressions],
+                                ].map(([name, value]) => (
+                                    <div key={name}>
+                                        <div className="text-xs text-muted-foreground">
+                                            {name}
+                                        </div>
+                                        <div className="mt-1 text-xl font-semibold tabular-nums">
+                                            {Number(value).toLocaleString()}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                            <p className="px-5 pb-4 text-xs text-muted-foreground">
+                                Current incident ·{' '}
+                                {issue.manual_priority
+                                    ? 'Manual priority'
+                                    : 'Priority based on impact'}{' '}
+                                · Only identified users and traces count.
+                            </p>
+                            {related.length > 0 && (
+                                <div className="border-t border-border px-5 py-3">
+                                    <h2 className="mb-2 text-sm font-semibold">
+                                        Related issues
+                                    </h2>
+                                    {related.map((other) => (
+                                        <Link
+                                            key={other.id}
+                                            href={
+                                                '/' +
+                                                teamSlug +
+                                                '/' +
+                                                projectSlug +
+                                                '/issues/' +
+                                                other.id
+                                            }
+                                            className="flex items-center justify-between gap-3 py-2 text-sm hover:underline"
+                                        >
+                                            <span className="truncate">
+                                                #{other.id} {other.title}
+                                            </span>
+                                            <span className="shrink-0 text-xs text-muted-foreground">
+                                                {other.reason}
+                                            </span>
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                    )}
                     <div className="mb-4 flex items-center justify-between overflow-x-auto">
                         {stackTrace.length > 0 ? (
                             <div className="flex items-center gap-2 text-[10px] font-black tracking-widest text-muted-foreground uppercase">
@@ -484,8 +546,8 @@ export default function IssueShow({
                                 </div>
                                 <div className="flex items-center justify-between text-xs">
                                     <span className="flex items-center gap-2 font-medium text-muted-foreground">
-                                        <Activity className="size-3" />{' '}
-                                        Occurrences
+                                        <Activity className="size-3" /> Total
+                                        occurrences
                                     </span>
                                     <Badge
                                         variant="secondary"

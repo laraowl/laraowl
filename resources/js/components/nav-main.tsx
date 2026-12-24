@@ -17,6 +17,7 @@ export function NavMain({
     label?: string;
 }) {
     const { isCurrentUrl } = useCurrentUrl();
+    const active = (item: NavItem) => item.isActive ?? isCurrentUrl(item.href);
 
     return (
         <SidebarGroup className="p-0">
@@ -30,10 +31,10 @@ export function NavMain({
                     <SidebarMenuItem key={item.title}>
                         <SidebarMenuButton
                             asChild
-                            isActive={isCurrentUrl(item.href)}
+                            isActive={active(item)}
                             tooltip={{ children: item.title }}
                             className={`group/menu-item transition-all duration-200 ${
-                                isCurrentUrl(item.href)
+                                active(item)
                                     ? 'bg-white/10 font-bold text-foreground shadow-[0_0_15px_rgba(255,255,255,0.05)]'
                                     : 'text-foreground/50 hover:bg-muted hover:text-foreground'
                             } `}
@@ -45,7 +46,7 @@ export function NavMain({
                             >
                                 {item.icon && (
                                     <item.icon
-                                        className={`size-4 transition-transform duration-200 group-hover/menu-item:scale-110 ${isCurrentUrl(item.href) ? 'text-foreground' : 'text-foreground/40'}`}
+                                        className={`size-4 transition-transform duration-200 group-hover/menu-item:scale-110 ${active(item) ? 'text-foreground' : 'text-foreground/40'}`}
                                     />
                                 )}
                                 <span className="tracking-tight">

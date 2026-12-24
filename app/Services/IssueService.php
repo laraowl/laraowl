@@ -49,9 +49,11 @@ class IssueService
         $driver = DB::connection()->getDriverName();
 
         $resolutionRate = $total > 0 ? round(($resolved / $total) * 100, 1) : 0;
-        $avgResolutionExpression = $driver === 'pgsql'
-            ? 'AVG(EXTRACT(EPOCH FROM (resolved_at - created_at))) as avg_time'
-            : 'AVG(TIMESTAMPDIFF(SECOND, created_at, resolved_at)) as avg_time';
+        $avgResolutionExpression = match ($driver) {
+            'pgsql' => 'AVG(EXTRACT(EPOCH FROM (resolved_at - created_at))) as avg_time',
+            'sqlite' => 'AVG((julianday(resolved_at) - julianday(created_at)) * 86400) as avg_time',
+            default => 'AVG(TIMESTAMPDIFF(SECOND, created_at, resolved_at)) as avg_time',
+        };
 
         $avgResolutionTime = $project->issues()
             ->whereNotNull('resolved_at')
@@ -77,17 +79,32 @@ class IssueService
      */
     public function updateIssue(Issue $issue, array $data): Issue
     {
+        return DB::transaction(function () use ($issue, $data) {
+            $issue = Issue::whereKey($issue->id)->lockForUpdate()->firstOrFail();
+
+            return $this->applyUpdate($issue, $data);
+        }, 3);
+    }
+
+    private function applyUpdate(Issue $issue, array $data): Issue
+    {
         $oldStatus = $issue->status;
         $oldPriority = $issue->priority;
         $oldAssignee = $issue->assigned_to;
 
+        if (isset($data['priority'])) {
+            $issue->manual_priority = $data['priority'] !== 'none';
+        }
+        if (isset($data['status']) && $oldStatus !== $data['status']) {
+            $issue->resolved_at = $data['status'] === 'resolved' ? now() : null;
+        }
         $issue->update($data);
 
         // Track Status Change
         if (isset($data['status']) && $oldStatus !== $data['status']) {
-            $this->logActivity($issue, 'status_change', "changed status from {$oldStatus} to {$data['status']}");
-            if ($data['status'] === 'resolved' && ! $issue->resolved_at) {
-                $issue->update(['resolved_at' => now()]);
+            $this->logActivity($issue, 'status_change', "changed status from {$oldStatus} to {$data['status']}", ['from' => $oldStatus, 'to' => $issue->status]);
+            if ($data['status'] !== 'open') {
+                app(AlertService::class)->closeIssue($issue);
             }
         }
 
@@ -123,12 +140,12 @@ class IssueService
     /**
      * Internal helper to record activity.
      */
-    protected function logActivity(Issue $issue, string $type, string $content): void
+    protected function logActivity(Issue $issue, string $type, string $content, ?array $metadata = null): void
     {
         $issue->activities()->create([
             'user_id' => auth()->id(),
             'type' => $type,
-            'content' => $content,
+            'content' => $content, 'metadata' => $metadata,
         ]);
     }
 

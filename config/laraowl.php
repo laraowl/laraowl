@@ -11,7 +11,7 @@ return [
         'max_depth' => (int) env('LARAOWL_INGEST_MAX_DEPTH', 32),
         'redact_keys' => explode(',', (string) env('LARAOWL_REDACT_FIELDS', '')),
     ],
-    'scan_anomalies' => env('LARAOWL_SCAN_ANOMALIES', false),
+    'scan_anomalies' => env('LARAOWL_SCAN_ANOMALIES', true),
     'queue_warning_size' => (int) env('LARAOWL_QUEUE_WARNING_SIZE', 500),
     'compress_ingest' => env('LARAOWL_COMPRESS_INGEST', true),
     'dashboard_cache_seconds' => (int) env('LARAOWL_DASHBOARD_CACHE_SECONDS', 0),

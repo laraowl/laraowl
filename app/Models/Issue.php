@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Issue extends Model
 {
+    public ?string $alertEnvironment = null;
+
     protected $fillable = [
         'project_id',
         'hash',

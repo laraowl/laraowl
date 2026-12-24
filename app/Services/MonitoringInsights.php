@@ -6,7 +6,7 @@ use App\Models\Project;
 use App\Models\Record;
 use Illuminate\Support\Facades\DB;
 
-final class MonitoringInsights
+class MonitoringInsights
 {
     private const STAGES = ['bootstrap', 'before_middleware', 'action', 'render', 'after_middleware', 'sending', 'terminating'];
 
@@ -32,6 +32,33 @@ final class MonitoringInsights
                 ->groupBy('label', 'sublabel')->orderByDesc('requests')->orderBy('label')->orderBy('sublabel')
                 ->limit(25)->get()->map(fn ($row) => ['endpoint' => trim($row->label.' '.$row->sublabel)] + $format($row))->all(),
         ];
+    }
+
+    // Compare the last five complete minutes with the previous hour at this project's traffic level.
+    public function errorRate(Project $project): ?array
+    {
+        $end = now()->startOfMinute();
+        $start = $end->copy()->subMinutes(5);
+        $read = fn ($from, $to) => DB::table('record_rollups')->where('project_id', $project->id)
+            ->where('type', 'request')->where('bucket', '>=', $from)->where('bucket', '<', $to)
+            ->selectRaw('sum(count) as requests, sum(server_error_count) as errors')->first();
+        $current = $read($start, $end);
+        $baseline = $read($start->copy()->subHour(), $start);
+        if ($current->requests < 20 || $baseline->requests < 100 || $current->errors < 5) {
+            return null;
+        }
+        $rate = $current->errors / $current->requests;
+        $normal = $baseline->errors / $baseline->requests;
+        $deviation = sqrt($normal * max(0, 1 - $normal) / $current->requests);
+
+        return $rate >= max($normal + 0.05, $normal * 2, $normal + 3 * $deviation)
+            ? ['previous_percent' => round(100 * $normal, 2), 'recent_percent' => round(100 * $rate, 2),
+                'requests' => (int) $current->requests, 'errors' => (int) $current->errors] : null;
+    }
+
+    public function seasonalErrorRate(Project $project): ?array
+    {
+        return null;
     }
 
     public function backlog(Project $project): array

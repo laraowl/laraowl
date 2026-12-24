@@ -2,12 +2,12 @@
 
 namespace App\Services;
 
+use App\Mail\AlertMessage;
 use App\Models\Integration;
 use App\Models\Issue;
 use App\Support\GotifyMessage;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 class IntegrationService
 {
@@ -193,23 +193,12 @@ class IntegrationService
 
     protected function sendToEmail(Integration $integration, string $title, string $message, array $fields = [], ?string $url = null): void
     {
-        $email = $integration->data['email'] ?? null;
-        if (! $email) {
-            return;
+        if (config('laraowl.managed_mail')) {
+            throw new \RuntimeException('Use personal email preferences.');
         }
-
-        $body = "{$title}\n\n";
-        foreach ($fields as $label => $value) {
-            $body .= "{$label}: {$value}\n";
-        }
-        $body .= "\n{$message}\n\n";
-        if ($url) {
-            $body .= "View details: {$url}";
-        }
-
-        Mail::raw($body, function ($m) use ($email, $title) {
-            $m->to($email)->subject($title);
-        });
+        $email = $integration->data['email'] ?? '';
+        AlertMessage::deliver($email, $integration->project->name, ['destination' => $integration->id],
+            $title, $message, $fields, $url);
     }
 
     protected function sendToGotify(Integration $integration, string $title, string $message, array $fields = [], ?string $url = null): void

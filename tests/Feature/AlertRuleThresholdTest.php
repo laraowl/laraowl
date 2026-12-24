@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Services\AlertService;
 use App\Services\IntegrationService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     Cache::flush();
@@ -209,4 +210,16 @@ test('disabled rules and disabled integrations are skipped', function () {
     $rule->update(['is_enabled' => true]);
     $this->integration->update(['is_enabled' => false]);
     $this->alertService->notifyNewIssue(createIssue($this->project, 2, true));
+});
+
+test('overlapping rules deliver once per integration and keep distinct destinations', function () {
+    createRule($this->project, $this->integration, ['occurrence_threshold' => 1]);
+    $second = createRule($this->project, $this->integration, ['occurrence_threshold' => 1]);
+    $other = $this->project->integrations()->create(['name' => 'Other', 'type' => 'email', 'data' => ['email' => 'test@example.invalid'], 'is_enabled' => true]);
+    $second->integrations()->attach($other);
+    foreach ([$this->integration, $other] as $expected) {
+        $this->integrationService->shouldReceive('send')->once()->withArgs(fn ($target) => $target->is($expected));
+    }
+    $this->alertService->notifyNewIssue(createIssue($this->project, 1, true));
+    expect(DB::table('alert_deliveries')->where('transport', 'inbox')->where('project_id', $this->project->id)->count())->toBe(1);
 });

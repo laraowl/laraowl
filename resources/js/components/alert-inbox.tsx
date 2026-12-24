@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils';
 export type Notice = {
     id: number;
     title: string;
+    href: string;
     message: string;
     time: string;
     read_at: string | null;
@@ -38,10 +39,16 @@ export function NoticeList({
     items,
     busy = false,
     onRead,
+    path,
+    onOpen,
+    onReadFinished,
 }: {
     items: Notice[];
     busy?: boolean;
     onRead: (notice: Notice) => void;
+    path: string;
+    onOpen?: (notice: Notice) => void;
+    onReadFinished?: () => void;
 }) {
     const hydrated = useHydrated();
 
@@ -56,7 +63,7 @@ export function NoticeList({
                     <li
                         key={item.id}
                         className={cn(
-                            'flex items-start gap-3 px-4 py-3',
+                            'group relative flex items-start gap-3 px-4 py-3 transition-colors focus-within:bg-muted/70 hover:bg-muted/70',
                             !read && 'bg-blue-500/[0.035]',
                         )}
                     >
@@ -79,7 +86,47 @@ export function NoticeList({
                                         : 'font-semibold',
                                 )}
                             >
-                                {item.title}
+                                <a
+                                    href={item.href}
+                                    className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                                    onClick={(event) => {
+                                        if (
+                                            event.metaKey ||
+                                            event.ctrlKey ||
+                                            event.shiftKey ||
+                                            event.altKey ||
+                                            event.button !== 0
+                                        ) {
+                                            return;
+                                        }
+
+                                        event.preventDefault();
+                                        onOpen?.(item);
+
+                                        if (read) {
+                                            router.visit(item.href);
+                                        } else {
+                                            router.patch(
+                                                path + '/' + item.id,
+                                                { read: true, open: true },
+                                                {
+                                                    preserveState: false,
+                                                    onFinish: onReadFinished,
+                                                    onError: () =>
+                                                        toast.error(
+                                                            'Could not open this alert.',
+                                                        ),
+                                                },
+                                            );
+                                        }
+                                    }}
+                                >
+                                    {item.title}
+                                    <ArrowUpRight
+                                        aria-hidden
+                                        className="ml-1 inline size-3.5 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100"
+                                    />
+                                </a>
                             </p>
                             <p className="text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
                                 {item.message}
@@ -105,7 +152,7 @@ export function NoticeList({
                                 variant="ghost"
                                 title={label}
                                 aria-label={label + ' · ' + item.title}
-                                className="text-muted-foreground"
+                                className="relative z-10 text-muted-foreground"
                                 onClick={() => onRead(item)}
                             >
                                 <Check />
@@ -134,6 +181,43 @@ export function AlertInbox({
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
     const [refresh, setRefresh] = useState(0);
+    const projectId = (props.currentProject as { id?: number } | undefined)?.id;
+    useEffect(() => {
+        if (!window.Echo || !projectId) {
+            return;
+        }
+
+        const channel = window.Echo.private('project.' + projectId);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const refreshInbox = () => {
+            if (timer) {
+                return;
+            }
+
+            timer = setTimeout(() => {
+                timer = undefined;
+
+                if (onInbox && !open) {
+                    router.reload({ only: ['results', 'unread'] });
+                } else {
+                    setRefresh((prev) => prev + 1);
+                }
+
+                if (!open && !onInbox && !document.hidden) {
+                    toast.info('New alert · ' + project, {
+                        id: 'alert-' + projectId,
+                    });
+                }
+            }, 250);
+        };
+        channel.listen('.AlertRaised', refreshInbox);
+
+        return () => {
+            clearTimeout(timer);
+            channel.stopListening('.AlertRaised', refreshInbox);
+        };
+    }, [projectId, project, open, onInbox]);
+
     const path = base + '/inbox';
     const href = path + (onlyUnread ? '?unread=1' : '');
     const unread = onInbox && !open ? Number(props.unread) : count;
@@ -357,7 +441,25 @@ export function AlertInbox({
                             ))}
                         </div>
                     ) : visible.length ? (
-                        <NoticeList items={visible} busy={busy} onRead={mark} />
+                        <NoticeList
+                            items={visible}
+                            busy={busy}
+                            onRead={mark}
+                            path={path}
+                            onReadFinished={() => setBusy(false)}
+                            onOpen={(item) => {
+                                setOpen(false);
+
+                                if (!item.read_at) {
+                                    // Closing the popover triggers a count fetch. Wait for the read to commit first.
+                                    setBusy(true);
+                                    setFeed(undefined);
+                                    setCount((current) =>
+                                        Math.max(0, current - 1),
+                                    );
+                                }
+                            }}
+                        />
                     ) : (
                         <div className="flex flex-col items-center gap-2 px-5 py-12 text-center">
                             <Inbox className="mb-2 size-8 text-muted-foreground" />
