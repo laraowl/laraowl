@@ -162,7 +162,7 @@ class RecordService
                 ->latest('last_seen_at')
                 ->limit(5)
                 ->get([
-                    'id',
+                    'issue_number',
                     'project_id',
                     'hash',
                     'type',
@@ -791,7 +791,7 @@ class RecordService
                 ->where('type', 'security')
                 ->where('project_id', $project->id)
                 ->select([
-                    'id',
+                    'issue_number',
                     'hash',
                     'title',
                     'message',

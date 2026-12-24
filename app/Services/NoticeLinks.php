@@ -35,19 +35,19 @@ final class NoticeLinks
             }
         }
 
-        $valid = [];
-        foreach (['issue' => 'issues', 'flow' => 'flow_runs'] as $type => $table) {
-            $ids = $rows->where('target_type', $type)->pluck('target_id')->filter()->unique();
-            $valid[$type] = $ids->isEmpty() ? [] : DB::table($table)->where('project_id', $project->id)
-                ->whereIn('id', $ids)->pluck('id')->flip()->all();
-        }
+        $targets = fn (string $type) => $rows->where('target_type', $type)->pluck('target_id')->filter()->unique();
+        $issues = $targets('issue');
+        $runs = $targets('flow');
+        $issueNumbers = $issues->isEmpty() ? [] : $project->issues()->whereIn('id', $issues)->pluck('issue_number', 'id');
+        $flows = $runs->isEmpty() ? [] : DB::table('flow_runs')->where('project_id', $project->id)
+            ->whereIn('id', $runs)->pluck('id')->flip();
         foreach ($rows as $row) {
             $id = $row->target_id;
             $row->href = match ($row->target_type) {
-                'issue' => isset($valid['issue'][$id])
-                    ? route('issues.show', $params + ['issue' => $id], false)
+                'issue' => isset($issueNumbers[$id])
+                    ? route('issues.show', $params + ['issue' => $issueNumbers[$id]], false)
                     : route('issues', $params + ['status' => 'all'], false),
-                'flow' => route('flows', $params + ['run' => isset($valid['flow'][$id]) ? $id : null], false),
+                'flow' => route('flows', $params + ['run' => isset($flows[$id]) ? $id : null], false),
                 'storage' => route('project.storage', $params, false),
                 'job_failed' => route('jobs', $params, false),
                 'error_spike' => route('exceptions', $params, false),

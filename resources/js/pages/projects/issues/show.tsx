@@ -36,7 +36,12 @@ export default function IssueShow({
     team_members,
 }: {
     issue: any;
-    related?: { id: number; title: string; status: string; reason: string }[];
+    related?: {
+        issue_number: number;
+        title: string;
+        status: string;
+        reason: string;
+    }[];
     team_members: any;
 }) {
     const { props }: any = usePage();
@@ -54,7 +59,7 @@ export default function IssueShow({
     const updateIssue = (key: string, value: any) => {
         const finalValue = value === 'unassigned' ? null : value;
         router.patch(
-            `/${teamSlug}/${projectSlug}/issues/${issue.id}`,
+            `/${teamSlug}/${projectSlug}/issues/${issue.issue_number}`,
             { [key]: finalValue },
             { preserveScroll: true },
         );
@@ -67,10 +72,13 @@ export default function IssueShow({
             return;
         }
 
-        post(`/${teamSlug}/${projectSlug}/issues/${issue.id}/comments`, {
-            onSuccess: () => reset('comment'),
-            preserveScroll: true,
-        });
+        post(
+            `/${teamSlug}/${projectSlug}/issues/${issue.issue_number}/comments`,
+            {
+                onSuccess: () => reset('comment'),
+                preserveScroll: true,
+            },
+        );
     };
 
     const getActivityIcon = (type: string) => {
@@ -94,14 +102,14 @@ export default function IssueShow({
 
     return (
         <div className="mx-auto max-w-[1600px] animate-in space-y-6 duration-700 fade-in slide-in-from-bottom-4">
-            <Head title={`Issue #${issue.id} - ${issue.title}`} />
+            <Head title={`Issue #${issue.issue_number} - ${issue.title}`} />
 
             {/* Top Header Section */}
             <div className="flex flex-col justify-between gap-4 border-b border-border/50 pb-6 md:flex-row md:items-center">
                 <div className="flex-1 space-y-2">
                     <div className="flex items-center gap-2 text-[10px] font-black tracking-widest text-muted-foreground uppercase">
                         <span className="rounded border border-primary/10 bg-primary/5 px-1.5 py-0.5 text-primary">
-                            Issue #{issue.id}
+                            Issue #{issue.issue_number}
                         </span>
                         <ChevronRight className="size-3" />
                         <span>{issue.type}</span>
@@ -178,19 +186,20 @@ export default function IssueShow({
                                     </h2>
                                     {related.map((other) => (
                                         <Link
-                                            key={other.id}
+                                            key={other.issue_number}
                                             href={
                                                 '/' +
                                                 teamSlug +
                                                 '/' +
                                                 projectSlug +
                                                 '/issues/' +
-                                                other.id
+                                                other.issue_number
                                             }
                                             className="flex items-center justify-between gap-3 py-2 text-sm hover:underline"
                                         >
                                             <span className="truncate">
-                                                #{other.id} {other.title}
+                                                #{other.issue_number}{' '}
+                                                {other.title}
                                             </span>
                                             <span className="shrink-0 text-xs text-muted-foreground">
                                                 {other.reason}

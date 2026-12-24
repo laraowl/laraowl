@@ -76,8 +76,14 @@ final class ExploreController
             } else {
                 $issues = $project->issues()->where('last_seen_at', '>=', $since)
                     ->when($until, fn ($query) => $query->where('last_seen_at', '<', $until))
-                    ->where(fn ($q) => $q->whereRaw($match('title'), [$like])->orWhereRaw($match('message'), [$like]))
-                    ->latest('last_seen_at')->limit($preview ? 3 : 10)->get(['id', 'title', 'status']);
+                    ->where(function ($query) use ($term, $match, $like) {
+                        if (preg_match('/^#([1-9][0-9]{0,17})$/', $term, $number)) {
+                            return $query->where('issue_number', $number[1]);
+                        }
+
+                        return $query->whereRaw($match('title'), [$like])->orWhereRaw($match('message'), [$like]);
+                    })
+                    ->latest('last_seen_at')->limit($preview ? 3 : 10)->get(['issue_number', 'title', 'status']);
                 $records->where(function ($q) use ($term, $match, $like, $project, $since, $until) {
                     $q->where('trace_id', $term)->orWhere('fingerprint', $term)->orWhere('user_key', $term)
                         ->orWhereRaw($match('type'), [$like])->orWhereRaw($match('message'), [$like])

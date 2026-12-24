@@ -54,14 +54,18 @@ export function IssueTable({
     const data = issues.data || [];
     const issueHref = (issue: any) =>
         appendMonitoringQuery(
-            `/${teamSlug}/${projectSlug}/${baseUrl}/${baseUrl === 'issues' ? issue.id : issue.hash || issue.id}`,
+            `/${teamSlug}/${projectSlug}/${baseUrl}/${baseUrl === 'issues' ? issue.issue_number : issue.hash}`,
             { period, from, to },
         );
 
-    const updateIssue = (id: number, data: any) => {
-        router.patch(`/${teamSlug}/${projectSlug}/${baseUrl}/${id}`, data, {
-            preserveScroll: true,
-        });
+    const updateIssue = (issueNumber: number, data: any) => {
+        router.patch(
+            `/${teamSlug}/${projectSlug}/issues/${issueNumber}`,
+            data,
+            {
+                preserveScroll: true,
+            },
+        );
     };
 
     if (data.length === 0) {
@@ -118,11 +122,11 @@ export function IssueTable({
                 <TableBody>
                     {data.map((issue: any) => (
                         <TableRow
-                            key={issue.id}
+                            key={issue.issue_number}
                             className="group h-16 border-border transition-colors hover:bg-muted/30"
                         >
                             <TableCell className="hidden pl-6 font-mono text-xs text-muted-foreground md:table-cell">
-                                #{issue.id}
+                                #{issue.issue_number}
                             </TableCell>
                             <TableCell>
                                 <DropdownMenu>
@@ -156,9 +160,12 @@ export function IssueTable({
                                             <DropdownMenuItem
                                                 key={p}
                                                 onClick={() =>
-                                                    updateIssue(issue.id, {
-                                                        priority: p,
-                                                    })
+                                                    updateIssue(
+                                                        issue.issue_number,
+                                                        {
+                                                            priority: p,
+                                                        },
+                                                    )
                                                 }
                                                 className="flex cursor-pointer items-center justify-between text-xs capitalize"
                                             >
@@ -258,9 +265,12 @@ export function IssueTable({
                                             <DropdownMenuSeparator className="bg-border" />
                                             <DropdownMenuItem
                                                 onClick={() =>
-                                                    updateIssue(issue.id, {
-                                                        assigned_to: null,
-                                                    })
+                                                    updateIssue(
+                                                        issue.issue_number,
+                                                        {
+                                                            assigned_to: null,
+                                                        },
+                                                    )
                                                 }
                                                 className="flex cursor-pointer items-center justify-between text-xs"
                                             >
@@ -273,10 +283,13 @@ export function IssueTable({
                                                 <DropdownMenuItem
                                                     key={member.id}
                                                     onClick={() =>
-                                                        updateIssue(issue.id, {
-                                                            assigned_to:
-                                                                member.id,
-                                                        })
+                                                        updateIssue(
+                                                            issue.issue_number,
+                                                            {
+                                                                assigned_to:
+                                                                    member.id,
+                                                            },
+                                                        )
                                                     }
                                                     className="flex cursor-pointer items-center justify-between text-xs"
                                                 >

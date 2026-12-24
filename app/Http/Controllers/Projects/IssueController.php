@@ -60,9 +60,13 @@ class IssueController extends Controller
                 if ($issue->root_key) {
                     $q->orWhere('root_key', $issue->root_key);
                 }
-            })->latest('last_seen_at')->limit(6)->get(['id', 'title', 'root_key', 'status'])
-            ->map(fn ($other) => ['id' => $other->id, 'title' => $other->title, 'status' => $other->status,
+            })->latest('last_seen_at')->limit(6)->get(['issue_number', 'title', 'root_key', 'status'])
+            ->map(fn ($other) => ['issue_number' => $other->issue_number, 'title' => $other->title, 'status' => $other->status,
                 'reason' => $other->root_key && $other->root_key === $issue->root_key ? 'Same call site' : 'Shared trace']);
+
+        $issue->makeHidden('id');
+        $issue->records->makeHidden('issue_id');
+        $issue->activities->makeHidden('issue_id');
 
         return Inertia::render('projects/issues/show', [
             'related' => $related,

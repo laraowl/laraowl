@@ -50,7 +50,7 @@ test('a member cannot read another teams issue by id', function () {
     ]);
 
     $this->actingAs($attacker[0])
-        ->get(route('issues.show', [...crossTenant($attacker, $victimProject), 'issue' => $issue->id]))
+        ->get(route('issues.show', [...crossTenant($attacker, $victimProject), 'issue' => $issue]))
         ->assertNotFound();
 });
 
@@ -146,6 +146,6 @@ test('a member can still reach their own resources', function () {
     ]);
 
     $this->actingAs($user)
-        ->get(route('issues.show', ['current_team' => $team->slug, 'project' => $project->slug, 'issue' => $issue->id]))
+        ->get(route('issues.show', ['current_team' => $team->slug, 'project' => $project->slug, 'issue' => $issue]))
         ->assertOk();
 });

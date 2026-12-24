@@ -30,13 +30,18 @@ class IssueService
                 return $q->where('assigned_to', auth()->id());
             })
             ->when(isset($filters['search']), function ($q) use ($filters) {
+                if (preg_match('/^#([1-9][0-9]{0,17})$/', trim($filters['search']), $match)) {
+                    return $q->where('issue_number', $match[1]);
+                }
+
                 return $q->where(function ($sq) use ($filters) {
                     $sq->where('title', 'like', '%'.$filters['search'].'%')
                         ->orWhere('message', 'like', '%'.$filters['search'].'%');
                 });
             });
 
-        return $query->latest('last_seen_at')->paginate(20)->withQueryString();
+        return $query->latest('last_seen_at')->paginate(20)->withQueryString()
+            ->through(fn (Issue $issue) => $issue->makeHidden('id'));
     }
 
     /**

@@ -61,6 +61,7 @@ require __DIR__.'/settings.php';
 Route::prefix('{current_team}/{project}')
     ->middleware(['auth', 'verified', EnsureTeamMembership::class, EnsureProjectExists::class])
     ->scopeBindings()
+    ->where(['issue' => '[1-9][0-9]{0,17}'])
     ->group(function () {
         Route::get('dashboard', [RecordController::class, 'index'])->name('dashboard');
 

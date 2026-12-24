@@ -27,7 +27,7 @@ import type { MonitoringQuery } from '@/lib/monitoring-query';
 import { cn } from '@/lib/utils';
 
 type Matches = {
-    issues: { id: number; title: string; status: string }[];
+    issues: { issue_number: number; title: string; status: string }[];
     records: { id: number; title: string; type: string }[];
 };
 type SearchProps = { base: string; project: string; range: MonitoringQuery };
@@ -95,10 +95,10 @@ function SearchPanel({
         ? [
               ...(matches?.issues ?? []).map((issue) => ({
                   group: 'Issues',
-                  label: issue.title,
+                  label: `#${issue.issue_number} ${issue.title}`,
                   meta: issue.status,
                   icon: AlertCircle,
-                  url: href('/issues/' + issue.id),
+                  url: href('/issues/' + issue.issue_number),
               })),
               ...(matches?.records ?? []).map((record) => ({
                   group: 'Records',

@@ -124,7 +124,7 @@ test('alert links open the exact issue and mark just that notice for this member
         ['t' => 'exception', 'class' => 'CheckoutFailure', 'message' => 'other', 'file' => 'Order.php', 'line' => 25],
     ]);
     $issue = $this->project->issues()->sole();
-    $url = $this->prefix.'/issues/'.$issue->id;
+    $url = $this->prefix.'/issues/'.$issue->issue_number;
     $id = DB::table('alert_deliveries')->where('transport', 'inbox')->where('project_id', $this->project->id)->sole()->id;
     $this->getJson($path.'?preview=1')->assertJsonPath('items.0.href', $url)->assertJsonPath('pending.0.href', $url);
     $this->get($path)->assertInertia(fn ($page) => $page->where('results.data.0.href', $url));

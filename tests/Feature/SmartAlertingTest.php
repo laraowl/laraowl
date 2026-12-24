@@ -42,7 +42,7 @@ it('keeps identical errors isolated and counts requests on the current incident'
     $args = ['current_team' => $project->team->slug, 'project' => $project->slug];
     $this->actingAs($owner)->get(route('issues', $args))->assertOk()
         ->assertInertia(fn ($page) => $page->where('issues.data.0.users_count', 2));
-    $this->get(route('issues.show', $args + ['issue' => $issue->id]))->assertOk()
+    $this->get(route('issues.show', $args + ['issue' => $issue]))->assertOk()
         ->assertInertia(fn ($page) => $page->where('issue.requests_count', 1)->where('related', []));
 });
 

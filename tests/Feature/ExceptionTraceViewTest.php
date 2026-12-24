@@ -43,7 +43,7 @@ test('exception detail views receive a normalized stack trace', function () {
     $issue = $project->issues()->firstOrFail();
 
     $this->actingAs($user)
-        ->get(route('issues.show', [...$routeParameters, 'issue' => $issue->id]))
+        ->get(route('issues.show', [...$routeParameters, 'issue' => $issue]))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->component('projects/issues/show')

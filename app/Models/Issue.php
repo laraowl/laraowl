@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -25,7 +26,26 @@ class Issue extends Model
         'last_seen_at',
     ];
 
+    public function getRouteKeyName(): string
+    {
+        return 'issue_number';
+    }
+
+    // Keep the counter and insert in one transaction, including firstOrCreate races.
+    // Only new fingerprints contend on this project's row. Never recycle a deleted number.
+    protected function performInsert(Builder $query): bool
+    {
+        return $this->getConnection()->transaction(function () use ($query) {
+            $project = Project::on($this->getConnectionName())->whereKey($this->project_id)->toBase();
+            $project->increment('last_issue_number');
+            $this->issue_number = $project->value('last_issue_number');
+
+            return parent::performInsert($query);
+        });
+    }
+
     protected $casts = [
+        'issue_number' => 'integer',
         'first_seen_at' => 'datetime',
         'last_seen_at' => 'datetime',
     ];

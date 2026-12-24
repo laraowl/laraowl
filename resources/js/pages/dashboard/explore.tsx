@@ -73,7 +73,7 @@ type Props =
           mode: 'events' | 'search';
           filters: MonitoringQuery & { q?: string };
           results?: Page<Item>;
-          issues?: { id: number; title: string; status: string }[];
+          issues?: { issue_number: number; title: string; status: string }[];
       };
 
 function size(value: number) {
@@ -603,10 +603,10 @@ function ExploreContent(props: Props) {
                     <div className={cn(panel, 'divide-y divide-border')}>
                         {issues.map((issue) => (
                             <Link
-                                key={issue.id}
+                                key={issue.issue_number}
                                 className="flex items-center gap-3 px-5 py-3 text-xs hover:bg-muted/30"
                                 href={appendMonitoringQuery(
-                                    base + '/issues/' + issue.id,
+                                    base + '/issues/' + issue.issue_number,
                                     filters,
                                 )}
                             >
@@ -617,7 +617,7 @@ function ExploreContent(props: Props) {
                                     {issue.status}
                                 </Badge>
                                 <span className="min-w-0 flex-1 truncate font-mono">
-                                    {issue.title}
+                                    #{issue.issue_number} {issue.title}
                                 </span>
                                 <ArrowUpRight className="size-3.5" />
                             </Link>
