@@ -26,6 +26,59 @@ import AppLayout from '@/layouts/app-layout';
 import { appendMonitoringQuery } from '@/lib/monitoring-query';
 import { formatMicroSeconds, formatCompactNumber } from '@/lib/utils';
 
+type DashboardUser = {
+    user_id?: string | number | null;
+    user_identifier?: string | null;
+    user_email?: string | null;
+};
+
+function UserIdentity({
+    user,
+    avatar = false,
+}: {
+    user: DashboardUser;
+    avatar?: boolean;
+}) {
+    const id = String(user.user_id ?? '');
+    const name = String(
+        user.user_identifier || id || user.user_email || 'Guest',
+    );
+    const detail = user.user_email || (id && id !== name ? 'ID: ' + id : '');
+    const label =
+        name === id && id.length > 18
+            ? id.slice(0, 6) + '…' + id.slice(-4)
+            : name;
+
+    return (
+        <>
+            {avatar && (
+                <div
+                    aria-hidden="true"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-xs font-black text-foreground uppercase"
+                >
+                    {name.slice(0, 1)}
+                </div>
+            )}
+            <div className="min-w-0 flex-1">
+                <div
+                    title={name}
+                    className="truncate text-sm font-black text-foreground"
+                >
+                    {label}
+                </div>
+                {detail && detail !== name && (
+                    <div
+                        title={detail}
+                        className="truncate text-[11px] text-muted-foreground"
+                    >
+                        {detail}
+                    </div>
+                )}
+            </div>
+        </>
+    );
+}
+
 export default function Dashboard({
     total_requests,
     request_breakdown,
@@ -724,7 +777,7 @@ export default function Dashboard({
                 </section>
 
                 {/* Section: Users */}
-                <section className="space-y-4">
+                <section className="@container space-y-4">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 text-xs font-black tracking-widest text-foreground uppercase">
                             <div className="rounded-md border border-border bg-muted p-1.5">
@@ -744,15 +797,18 @@ export default function Dashboard({
                         </Button>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    <div className="grid grid-cols-1 gap-6 @4xl:grid-cols-12">
                         {/* Impacted by Exceptions */}
-                        <Card className="flex flex-col border-border bg-card p-6 shadow-2xl lg:col-span-4">
+                        <Card className="flex min-w-0 flex-col border-border bg-card p-6 shadow-2xl @4xl:col-span-4">
                             <Badge className="mb-6 w-fit border-border bg-muted text-[9px] font-black tracking-widest text-muted-foreground">
                                 EXCEPTIONS
                             </Badge>
                             <h3 className="mb-8 text-xl leading-tight font-black tracking-tight text-foreground">
-                                {impacted_users?.length || 0} user impacted by
-                                exceptions in the last {period}.
+                                {impacted_users?.length || 0}{' '}
+                                {impacted_users?.length === 1
+                                    ? 'user'
+                                    : 'users'}{' '}
+                                impacted by exceptions in the last {period}.
                             </h3>
 
                             <div className="mb-8 space-y-2">
@@ -761,29 +817,14 @@ export default function Dashboard({
                                     .map((u: any, i: number) => (
                                         <div
                                             key={i}
-                                            className="group flex items-center justify-between rounded-xl border border-border bg-muted/30 p-3 transition-all hover:border-primary/30"
+                                            className="flex items-center gap-3 rounded-xl border border-border bg-muted/30 p-3 transition-colors hover:border-primary/30"
                                         >
-                                            <div className="flex items-center gap-3">
-                                                <div className="flex size-10 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 text-xs font-black text-foreground uppercase shadow-lg">
-                                                    {u.user_identifier.substring(
-                                                        0,
-                                                        1,
-                                                    )}
-                                                </div>
-                                                <div className="min-w-0">
-                                                    <div className="truncate text-sm font-black text-foreground">
-                                                        {u.user_identifier}
-                                                    </div>
-                                                    <div className="truncate text-[10px] text-muted-foreground opacity-60">
-                                                        {u.user_email ||
-                                                            (u.user_id &&
-                                                                `ID: ${u.user_id}`)}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <Badge className="h-5 animate-pulse gap-1 border-none bg-red-500 px-1.5 text-[10px] font-black text-foreground">
+                                            <UserIdentity user={u} avatar />
+                                            <Badge className="gap-1 border-none bg-destructive/10 px-1.5 text-xs font-bold text-destructive tabular-nums">
                                                 <AlertCircle className="size-2.5" />{' '}
-                                                {u.error_count}
+                                                {formatCompactNumber(
+                                                    u.error_count,
+                                                )}
                                             </Badge>
                                         </div>
                                     ))}
@@ -799,7 +840,7 @@ export default function Dashboard({
                         </Card>
 
                         {/* Most Active Users */}
-                        <Card className="flex flex-col border-border bg-card p-6 shadow-2xl lg:col-span-4">
+                        <Card className="flex min-w-0 flex-col border-border bg-card p-6 shadow-2xl @4xl:col-span-4">
                             <Badge className="mb-6 w-fit border-border bg-muted text-[9px] font-black tracking-widest text-muted-foreground">
                                 REQUESTS
                             </Badge>
@@ -813,20 +854,13 @@ export default function Dashboard({
                                     .map((u: any, i: number) => (
                                         <div
                                             key={i}
-                                            className="flex items-center justify-between rounded-xl border-b border-border/50 p-3 transition-all last:border-none hover:bg-muted/30"
+                                            className="flex items-center gap-3 rounded-xl border-b border-border/50 p-3 transition-all last:border-none hover:bg-muted/30"
                                         >
-                                            <div className="min-w-0">
-                                                <div className="truncate text-sm font-black text-foreground">
-                                                    {u.user_identifier}
-                                                </div>
-                                                <div className="truncate text-[10px] text-muted-foreground opacity-60">
-                                                    {u.user_email ||
-                                                        (u.user_id &&
-                                                            `ID: ${u.user_id}`)}
-                                                </div>
-                                            </div>
-                                            <div className="text-xs font-black text-foreground/80">
-                                                {u.request_count}
+                                            <UserIdentity user={u} />
+                                            <div className="shrink-0 text-xs font-bold text-foreground tabular-nums">
+                                                {formatCompactNumber(
+                                                    u.request_count,
+                                                )}
                                             </div>
                                         </div>
                                     ))}
@@ -842,7 +876,7 @@ export default function Dashboard({
                         </Card>
 
                         {/* Auth vs Guest Charts */}
-                        <div className="space-y-6 lg:col-span-4">
+                        <div className="min-w-0 space-y-6 @4xl:col-span-4">
                             <Card className="border-border bg-card p-6 shadow-2xl">
                                 <div className="mb-6 flex items-start justify-between">
                                     <div>
