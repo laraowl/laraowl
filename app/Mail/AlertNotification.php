@@ -30,7 +30,7 @@ class AlertNotification extends Mailable implements ShouldQueue
         $this->messageContent = $messageContent;
         $this->alertMetadata = $alertMetadata;
         $this->stackTrace = $stackTrace;
-        $this->actionUrl = $actionUrl;
+        $this->actionUrl = $actionUrl ?? config('app.url');
     }
 
     /**
@@ -39,7 +39,7 @@ class AlertNotification extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: '🦉 Laraowl Alert: System Notification',
+            subject: '🦉 LaraOwl Alert: System Notification',
         );
     }
 
@@ -49,9 +49,15 @@ class AlertNotification extends Mailable implements ShouldQueue
     public function content(): Content
     {
         return new Content(
-            view: 'emails.alert',
+            view: 'emails.html.notification',
+            text: 'emails.text.notification',
             with: [
-                'metadata' => $this->alertMetadata,
+                'heading' => __('Critical System Alert'),
+                'introLines' => [$this->messageContent],
+                'metrics' => collect($this->alertMetadata)->mapWithKeys(fn ($value, $key) => [
+                    ucfirst(str_replace('_', ' ', $key)) => $value,
+                ])->all(),
+                'actionText' => __('View in Dashboard'),
             ],
         );
     }

@@ -43,8 +43,15 @@ final class AlertMessage extends Mailable
             }
         }
         $mail = (new self)->subject('[LaraOwl] '.$heading)
-            ->view('emails.incident')->text('emails.plain')
-            ->with(compact('project', 'heading', 'summary', 'metrics', 'details'));
+            ->view('emails.html.notification')->text('emails.text.notification')
+            ->with([
+                'section' => $project,
+                'heading' => $heading,
+                'introLines' => [$summary],
+                'metrics' => $metrics,
+                'actionText' => 'Open in LaraOwl →',
+                'actionUrl' => $details,
+            ]);
 
         // RFC 8058 requires HTTPS. Do not send signed URLs over plain HTTP.
         if (str_starts_with($origin, 'https://')) {
