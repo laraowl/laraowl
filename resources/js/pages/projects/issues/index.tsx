@@ -55,6 +55,9 @@ export default function Issues({
             router.get(
                 `/${teamSlug}/${projectSlug}/issues`,
                 {
+                    period: props.period,
+                    from: props.from,
+                    to: props.to,
                     ...filters,
                     ...newFilters,
                 },
@@ -64,7 +67,7 @@ export default function Issues({
                 },
             );
         },
-        [teamSlug, projectSlug, filters],
+        [teamSlug, projectSlug, filters, props.period, props.from, props.to],
     );
 
     useEffect(() => {
@@ -83,18 +86,18 @@ export default function Issues({
 
             <div className="mb-6 space-y-4">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                    <div className="scrollbar-hide flex w-fit items-center gap-2 overflow-x-auto rounded-lg border border-border bg-muted p-1">
+                    <div className="scrollbar-hide flex w-fit max-w-full items-center gap-2 overflow-x-auto rounded-lg border border-border bg-muted p-1">
                         <button
                             onClick={() => setView('exceptions')}
                             className={`flex-1 rounded-md px-4 py-1.5 text-xs font-medium whitespace-nowrap transition-all sm:flex-none ${view === 'exceptions' ? 'border border-border bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
                         >
-                            Exceptions
+                            Issues
                         </button>
                         <button
                             onClick={() => setView('performance')}
                             className={`flex-1 rounded-md px-4 py-1.5 text-xs font-medium whitespace-nowrap transition-all sm:flex-none ${view === 'performance' ? 'border border-border bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
                         >
-                            Performance
+                            Trends
                         </button>
                     </div>
 
@@ -102,6 +105,7 @@ export default function Issues({
                         <div className="relative w-full sm:w-64">
                             <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                             <Input
+                                maxLength={250}
                                 placeholder="Search issues..."
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
@@ -112,9 +116,10 @@ export default function Issues({
                 </div>
 
                 {view === 'exceptions' && (
-                    <div className="scrollbar-hide flex w-fit items-center gap-1 overflow-x-auto rounded-lg border border-border bg-muted p-1">
+                    <div className="scrollbar-hide flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-muted p-1">
                         {[
                             'open',
+                            'all',
                             'unassigned',
                             'mine',
                             'resolved',
@@ -122,19 +127,23 @@ export default function Issues({
                         ].map((status) => (
                             <button
                                 key={status}
+                                aria-pressed={filters.status === status}
+                                title={
+                                    status === 'mine'
+                                        ? 'Open issues assigned to you'
+                                        : status === 'unassigned'
+                                          ? 'Open issues without an assignee'
+                                          : undefined
+                                }
                                 onClick={() => updateFilter({ status })}
                                 className={`rounded-md px-4 py-1.5 text-[11px] font-medium whitespace-nowrap capitalize transition-all sm:text-xs ${filters.status === status ? 'border border-border bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted'}`}
                             >
                                 {status}
-                                {(status === 'open' ||
-                                    status === 'unassigned') &&
-                                    counts[status] !== undefined && (
-                                        <span className="ml-1 text-[10px] opacity-50">
-                                            {formatCompactNumber(
-                                                counts[status],
-                                            )}
-                                        </span>
-                                    )}
+                                {counts[status] !== undefined && (
+                                    <span className="ml-1 text-[10px] opacity-50">
+                                        {formatCompactNumber(counts[status])}
+                                    </span>
+                                )}
                             </button>
                         ))}
                     </div>
@@ -152,10 +161,60 @@ export default function Issues({
                         ) : (
                             <div className="p-12">
                                 <EmptyState
-                                    title="No Issues Found"
-                                    description="No exceptions or performance issues match your current filters. Looking good!"
+                                    title={
+                                        filters.search
+                                            ? 'No matching issues'
+                                            : filters.status === 'open'
+                                              ? 'No open issues'
+                                              : 'No issues in this view'
+                                    }
+                                    description={
+                                        counts.all > 0
+                                            ? filters.status === 'open'
+                                                ? counts.resolved +
+                                                  ' resolved · ' +
+                                                  counts.ignored +
+                                                  ' ignored'
+                                                : 'Switch to All to see issues in every status.'
+                                            : filters.search
+                                              ? 'Try a different message or issue number.'
+                                              : 'No issues have been recorded for this project.'
+                                    }
                                     icon={LayoutGrid}
                                 />
+                                <div className="mt-4 flex justify-center gap-4 text-sm font-medium text-primary">
+                                    {counts.all > 0 &&
+                                        filters.status !== 'all' && (
+                                            <button
+                                                onClick={() =>
+                                                    updateFilter({
+                                                        status: 'all',
+                                                    })
+                                                }
+                                            >
+                                                View all {counts.all} issues
+                                            </button>
+                                        )}
+                                    {filters.search && (
+                                        <button
+                                            onClick={() => {
+                                                setSearch('');
+                                                updateFilter({ search: '' });
+                                            }}
+                                        >
+                                            Clear search
+                                        </button>
+                                    )}
+                                    {issues.current_page > 1 && (
+                                        <button
+                                            onClick={() =>
+                                                updateFilter({ page: 1 })
+                                            }
+                                        >
+                                            First page
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         )}
                     </div>

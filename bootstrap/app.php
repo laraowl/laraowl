@@ -40,6 +40,11 @@ return Application::configure(basePath: dirname(__DIR__))
         }
 
         $middleware->prepend(LimitIngestPayload::class);
+        // Keep the source indentation supplied by the SDK.
+        $middleware->trimStrings(except: [
+            'records.*.trace.*.code.*', 'records.*.stack.*.code.*',
+            '*.trace.*.code.*', '*.stack.*.code.*', 'trace.*.code.*', 'stack.*.code.*',
+        ]);
         $middleware->alias([
             'laraowl.token' => VerifyLaraowlToken::class,
         ]);

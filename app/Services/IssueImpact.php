@@ -40,9 +40,8 @@ final class IssueImpact
         $issue->occurrences_count++;
         $issue->episode_count++;
         $issue->last_seen_at = now();
-        if ($type === 'performance') {
-            $issue->message = $message;
-        }
+        $issue->title = mb_substr($title, 0, 250);
+        $issue->message = $message;
         foreach (['user_key' => 'users_count', 'trace_hex' => 'traces_count'] as $key => $counter) {
             $value = $record->$key;
             if ($value !== null && $value !== '' && ! str_starts_with($value, 'guest_')

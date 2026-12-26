@@ -17,30 +17,20 @@ class IssueService
     {
         $status = $filters['status'] ?? 'open';
 
-        $query = $project->issues()
+        $query = $this->matchingIssues($project, $filters)
             ->with(['assignee', 'project'])
             ->withCount('records')
             ->when($status !== 'all' && $status !== 'unassigned' && $status !== 'mine', function ($q) use ($status) {
                 return $q->where('status', $status);
             })
             ->when($status === 'unassigned', function ($q) {
-                return $q->whereNull('assigned_to');
+                return $q->where('status', 'open')->whereNull('assigned_to');
             })
             ->when($status === 'mine', function ($q) {
-                return $q->where('assigned_to', auth()->id());
-            })
-            ->when(isset($filters['search']), function ($q) use ($filters) {
-                if (preg_match('/^#([1-9][0-9]{0,17})$/', trim($filters['search']), $match)) {
-                    return $q->where('issue_number', $match[1]);
-                }
-
-                return $q->where(function ($sq) use ($filters) {
-                    $sq->where('title', 'like', '%'.$filters['search'].'%')
-                        ->orWhere('message', 'like', '%'.$filters['search'].'%');
-                });
+                return $q->where('status', 'open')->where('assigned_to', auth()->id());
             });
 
-        return $query->latest('last_seen_at')->paginate(20)->withQueryString()
+        return $query->latest('last_seen_at')->latest('id')->paginate(20)->withQueryString()
             ->through(fn (Issue $issue) => $issue->makeHidden('id'));
     }
 
@@ -158,15 +148,34 @@ class IssueService
         ]);
     }
 
-    /**
-     * Get summary stats for issues dashboard.
-     */
-    public function getIssueCounts(Project $project): array
+    private function matchingIssues(Project $project, array $filters)
     {
+        return $project->issues()
+            ->when(isset($filters['search']), function ($q) use ($filters) {
+                if (preg_match('/^#([1-9][0-9]{0,17})$/', trim($filters['search']), $match)) {
+                    return $q->where('issue_number', $match[1]);
+                }
+
+                return $q->where(function ($sq) use ($filters) {
+                    $sq->where('title', 'like', '%'.$filters['search'].'%')
+                        ->orWhere('message', 'like', '%'.$filters['search'].'%');
+                });
+            });
+    }
+
+    public function getIssueCounts(Project $project, array $filters = []): array
+    {
+        $query = $this->matchingIssues($project, $filters);
+        $states = (clone $query)->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+        $open = $query->where('status', 'open');
+
         return [
-            'open' => $project->issues()->where('status', 'open')->count(),
-            'resolved' => $project->issues()->where('status', 'resolved')->count(),
-            'ignored' => $project->issues()->where('status', 'ignored')->count(),
+            'open' => (int) ($states['open'] ?? 0),
+            'resolved' => (int) ($states['resolved'] ?? 0),
+            'ignored' => (int) ($states['ignored'] ?? 0),
+            'all' => (int) $states->sum(),
+            'unassigned' => (clone $open)->whereNull('assigned_to')->count(),
+            'mine' => auth()->id() ? (clone $open)->where('assigned_to', auth()->id())->count() : 0,
         ];
     }
 }

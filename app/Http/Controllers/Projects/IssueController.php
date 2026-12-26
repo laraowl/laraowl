@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Team;
+use App\Services\IssueContext;
 use App\Services\IssueService;
 use App\Support\ExceptionTrace;
 use Illuminate\Http\RedirectResponse;
@@ -28,12 +29,15 @@ class IssueController extends Controller
      */
     public function index(Request $request, Team $current_team, Project $project): Response
     {
-        $filters = $request->only(['status', 'search']);
+        $filters = $request->validate([
+            'status' => 'sometimes|in:open,all,unassigned,mine,resolved,ignored',
+            'search' => 'nullable|string|max:250',
+        ]);
 
         return Inertia::render('projects/issues/index', [
             'issues' => $this->issueService->getPaginatedIssues($project, $filters),
             'filters' => array_merge(['status' => 'open'], $filters),
-            'counts' => $this->issueService->getIssueCounts($project),
+            'counts' => $this->issueService->getIssueCounts($project, $filters),
             'performance' => $this->issueService->getPerformanceStats($project),
             'team_members' => $current_team->members,
         ]);
@@ -47,7 +51,7 @@ class IssueController extends Controller
         $issue->load(['assignee', 'records' => fn ($q) => $q->latest('id')->limit(1), 'activities.user']);
 
         if ($record = $issue->records->first()) {
-            $record->payload = ExceptionTrace::normalize($record->payload);
+            $record->payload = ExceptionTrace::normalize(IssueContext::payload($record->payload));
         }
 
         $incident = $issue->records()->where('id', '>=', $issue->episode_start ?? 0)->whereNotNull('trace_hex');
@@ -69,6 +73,8 @@ class IssueController extends Controller
         $issue->activities->makeHidden('issue_id');
 
         return Inertia::render('projects/issues/show', [
+            'diagnostics' => fn () => IssueContext::forIssue($project, $issue, $issue->records->first()),
+            'releaseInfo' => \App\Services\Releases::issue($project, $issue),
             'related' => $related,
             'issue' => $issue,
             'team_members' => $current_team->members,

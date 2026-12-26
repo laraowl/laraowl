@@ -37,6 +37,11 @@ final class TelemetryPrivacy
      */
     public function clean(array $data, int $depth = 0): array
     {
+        if ($depth === 1 && ($data['diagnostics_version'] ?? null) === 1 && ($data['t'] ?? null) === 'exception') {
+            $data['stack'] = DiagnosticFrames::filter($data);
+            unset($data['trace']);
+        }
+
         foreach ($data as $key => $value) {
             $field = is_string($key) ? $this->canonical($key) : '';
             if ($depth > 48 || $this->sensitive($field)) {
