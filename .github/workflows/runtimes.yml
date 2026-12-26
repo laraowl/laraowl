@@ -34,6 +34,9 @@ jobs:
       matrix:
         database: [pgsql, mysql]
     env:
+      # Docker assigns free loopback ports independently on each runner.
+      HTTP_PORT: '127.0.0.1:'
+      HTTPS_PORT: '127.0.0.1:'
       DATABASE: ${{ matrix.database }}
     steps:
       - uses: actions/checkout@v6
@@ -70,7 +73,12 @@ jobs:
           exit 1
         shell: bash
       - name: Start services
-        run: docker compose up -d --no-build --wait --wait-timeout 240
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 240
+          address=$(docker compose port caddy 443)
+          port=${address##*:}
+          [[ "$port" =~ ^[1-9][0-9]*$ ]]
+          echo "TEST_HTTPS_PORT=$port" >> "$GITHUB_ENV"
       - name: Check Classic, database and queued ingestion
         run: |
           docker compose exec -T app frankenphp version
@@ -81,14 +89,14 @@ jobs:
           done
           docker compose exec -T app php artisan horizon:status
           docker compose exec -T app php artisan tinker --execute='throw_unless(config("database.default") === "'$DATABASE'"); $team = App\Models\Team::create(["name" => "CI"]); $team->projects()->create(["name" => "Probe", "api_token" => "ci-token"]);'
-          curl --retry 8 --retry-all-errors -kfsS https://localhost/up -o /dev/null
-          curl -kfsS https://localhost/login -o /tmp/login.html
+          curl --retry 8 --retry-all-errors -kfsS "https://localhost:$TEST_HTTPS_PORT/up" -o /dev/null
+          curl -kfsS "https://localhost:$TEST_HTTPS_PORT/login" -o /tmp/login.html
           grep -q 'build/assets' /tmp/login.html
-          curl -kfsS https://localhost/api/ingest \
+          curl -kfsS "https://localhost:$TEST_HTTPS_PORT/api/ingest" \
             -H 'Content-Type: application/json' -H 'X-Laraowl-Token: ci-token' \
             -d '{"records":[{"t":"request","method":"GET","route_path":"/ci","trace_id":"probe","duration":20000,"status_code":200}]}' | grep 'Data ingested successfully'
           docker compose exec -T app php artisan tinker --execute='retry(30, function () { throw_unless(App\Models\Record::where("trace_id", "probe")->count() === 1); }, 1000); echo "record verified";' | grep 'record verified'
-          curl -kfsS https://localhost/api/ingest \
+          curl -kfsS "https://localhost:$TEST_HTTPS_PORT/api/ingest" \
             -H 'Content-Type: application/json' -H 'X-Laraowl-Token: ci-token' \
             -d '{"records":[{"t":"queue-depth","payload":{"connection":"redis","queues":[{"queue":"orders","total":12,"pending":9}]}}]}' | grep 'Data ingested successfully'
           docker compose exec -T app php artisan tinker --execute='
