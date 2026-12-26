@@ -2,6 +2,7 @@
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Pagination } from '@/components/pagination';
+import { RuntimeBadges } from '@/components/runtime-badges';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import {
@@ -62,6 +63,7 @@ export default function ExceptionDetails({
 
                 {/* Header Section */}
                 <div className="space-y-4">
+                    <RuntimeBadges payload={payload} />
                     <div className="flex items-center justify-between">
                         <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground">
                             {payload.message || 'No Message'}

@@ -1,17 +1,9 @@
-import { Head, usePage } from '@inertiajs/react';
-import {
-    Activity,
-    Globe,
-    Database,
-    Mail,
-    Bell,
-    Layers,
-    ChevronDown,
-    ChevronRight,
-} from 'lucide-react';
+import { Head } from '@inertiajs/react';
+import { Activity, Globe, ChevronDown, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { CodeBlock } from '@/components/code-block';
+import { RuntimeBadges } from '@/components/runtime-badges';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import {
@@ -20,6 +12,14 @@ import {
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import AppLayout from '@/layouts/app-layout';
+import {
+    byteSize,
+    durationLabel,
+    eventCount,
+    headerFields,
+    localEvents,
+    textField,
+} from '@/lib/telemetry-details';
 
 export default function RecordShow({
     record,
@@ -30,7 +30,6 @@ export default function RecordShow({
     relatedRecords?: any[];
     highlight_record_id?: number;
 }) {
-    usePage();
     const payload = record.payload || {};
     const [expandedHeaders, setExpandedHeaders] = useState(false);
     const [expandedPayload, setExpandedPayload] = useState(false);
@@ -47,55 +46,62 @@ export default function RecordShow({
         return 'text-emerald-500 border-emerald-500/20 bg-emerald-500/5';
     };
 
-    const queries = relatedRecords.filter((r) => r.type === 'query');
-
-    const countOf = (value: unknown) =>
-        typeof value === 'number'
-            ? value
-            : Array.isArray(value)
-              ? value.length
-              : 0;
-
+    const local = localEvents(record, relatedRecords);
     const events = [
         {
-            label: 'QUERIES',
-            icon: Database,
-            count: countOf(payload.queries),
-            duration:
-                queries.reduce((acc, r) => acc + (r.payload.duration || 0), 0) /
-                1000,
+            label: 'Queries',
+            count: eventCount(payload.queries, local, ['query']),
+        },
+        { label: 'Mail', count: eventCount(payload.mail, local, ['mail']) },
+        {
+            label: 'Cache',
+            count: eventCount(payload.cache_events, local, [
+                'cache-event',
+                'cache',
+            ]),
         },
         {
-            label: 'MAIL',
-            icon: Mail,
-            count: countOf(payload.mail),
-            duration: 0,
+            label: 'Outgoing requests',
+            count: eventCount(payload.outgoing_requests, local, [
+                'outgoing-request',
+            ]),
         },
         {
-            label: 'CACHE',
-            icon: Layers,
-            count: countOf(payload.cache_events),
-            duration: 0,
+            label: 'Notifications',
+            count: eventCount(payload.notifications, local, ['notification']),
         },
         {
-            label: 'OUTGOING REQUESTS',
-            icon: Globe,
-            count: countOf(payload.outgoing_requests),
-            duration: 0,
+            label: 'Queued jobs',
+            count: eventCount(payload.jobs_queued, local, ['queued-job']),
         },
         {
-            label: 'NOTIFICATIONS',
-            icon: Bell,
-            count: countOf(payload.notifications),
-            duration: 0,
+            label: 'Exceptions',
+            count: eventCount(payload.exceptions, local, ['exception']),
         },
+        { label: 'Logs', count: eventCount(payload.logs, local, ['log']) },
         {
-            label: 'QUEUED JOBS',
-            icon: Activity,
-            count: countOf(payload.jobs_queued),
-            duration: 0,
+            label: 'Custom events',
+            count: eventCount(payload.custom_events, local, ['custom-event']),
         },
     ];
+    const requestHeaders = headerFields(payload.headers);
+    const responseHeaders = headerFields(payload.response_headers);
+    const service =
+        textField(payload.service_name) || textField(record.service_name);
+    const server = textField(payload.server) || textField(payload.server?.name);
+    const user =
+        textField(payload.user?.id ?? payload.user) ||
+        (typeof payload.user === 'number' ? String(payload.user) : null);
+    const duration = durationLabel(payload);
+    const stages = [
+        ['bootstrap', 'Bootstrap'],
+        ['before_middleware', 'Before middleware'],
+        ['action', 'Controller'],
+        ['render', 'Render'],
+        ['after_middleware', 'After middleware'],
+        ['sending', 'Sending'],
+        ['terminating', 'Terminating'],
+    ].filter(([key]) => payload[key] != null);
 
     const totalEvents = events.reduce((acc, event) => acc + event.count, 0);
 
@@ -111,10 +117,13 @@ export default function RecordShow({
                 return p.subject || p.class;
             case 'notification':
                 return p.class;
+            case 'request':
+                return p.route_path || p.method;
+            case 'cache':
             case 'cache-event':
                 return `${p.type || 'cache'} ${p.key || ''}`.trim();
             default:
-                return p.message || 'Event';
+                return p.name || p.class || p.message || 'Event';
         }
     };
 
@@ -123,16 +132,8 @@ export default function RecordShow({
     const isCommand = ['command', 'scheduled-task'].includes(record.type);
     const isQuery = record.type === 'query';
 
-    const durationMs =
-        payload.duration_ns != null
-            ? Number(payload.duration_ns) / 1_000_000
-            : (payload.duration || 0) / 1000;
-    const traceId = record.trace_id ?? payload.trace_id;
-    const url =
-        payload.url ||
-        (isRequest && payload.server && payload.route_path
-            ? 'https://' + payload.server + payload.route_path
-            : null);
+    const traceId = record.trace_hex || record.trace_id || payload.trace_id;
+    const url = textField(payload.url);
 
     const title =
         record.type === 'span'
@@ -146,7 +147,7 @@ export default function RecordShow({
                   : payload.route_path || record.type.toUpperCase();
 
     const subTitle = isRequest
-        ? url || payload.route_path || ''
+        ? url || ''
         : record.type === 'span'
           ? payload.service_name
           : isJob
@@ -165,9 +166,11 @@ export default function RecordShow({
                         <h1 className="text-2xl font-bold tracking-tight text-foreground">
                             {title}
                         </h1>
-                        <p className="text-sm text-muted-foreground">
-                            {subTitle}
-                        </p>
+                        {subTitle && subTitle !== title && (
+                            <p className="text-sm text-muted-foreground">
+                                {subTitle}
+                            </p>
+                        )}
                     </div>
 
                     <Badge
@@ -184,16 +187,24 @@ export default function RecordShow({
                 {/* Main Info Card */}
                 <Card className="border-border bg-card p-8 shadow-2xl">
                     <div className="space-y-6">
-                        {(url || traceId) && (
-                            <div className="flex items-center gap-3 font-mono text-sm text-emerald-400">
-                                {url ? (
-                                    <Globe className="size-4 shrink-0" />
-                                ) : (
-                                    <Activity className="size-4 shrink-0" />
-                                )}
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <RuntimeBadges payload={payload} />
+                            {service && (
+                                <Badge variant="outline">{service}</Badge>
+                            )}
+                        </div>
+                        {traceId && (
+                            <div className="flex items-center gap-3 font-mono text-sm text-emerald-500">
+                                <Activity className="size-4 shrink-0" />
                                 <span className="break-all">
-                                    {url || 'Trace · ' + traceId}
+                                    Trace · {traceId}
                                 </span>
+                            </div>
+                        )}
+                        {!traceId && url && (
+                            <div className="flex items-center gap-3 font-mono text-sm">
+                                <Globe className="size-4" />
+                                {url}
                             </div>
                         )}
 
@@ -222,21 +233,52 @@ export default function RecordShow({
                                                 payload.status_code,
                                             )}
                                         >
-                                            {payload.status_code}
+                                            {payload.status_code ||
+                                                'Not captured'}
                                         </Badge>
                                     </div>
-                                    <div className="flex items-center justify-between border-b border-border py-2">
-                                        <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                                            Response Size
-                                        </span>
-                                        <span className="font-mono text-sm text-foreground/90">
-                                            {(
-                                                (payload.response_size || 0) /
-                                                1024
-                                            ).toFixed(2)}{' '}
-                                            KB
-                                        </span>
-                                    </div>
+                                    {[
+                                        [
+                                            'Request size',
+                                            byteSize(payload.request_size),
+                                        ],
+                                        [
+                                            'Response size',
+                                            byteSize(payload.response_size),
+                                        ],
+                                        [
+                                            'Duration',
+                                            duration || 'Not captured',
+                                        ],
+                                        [
+                                            'Environment',
+                                            textField(payload.environment),
+                                        ],
+                                        ['Release', textField(payload.deploy)],
+                                        [
+                                            'Route name',
+                                            textField(payload.route_name),
+                                        ],
+                                        [
+                                            'Route action',
+                                            textField(payload.route_action),
+                                        ],
+                                    ].map(
+                                        ([key, value]) =>
+                                            value && (
+                                                <div
+                                                    key={key}
+                                                    className="flex items-center justify-between gap-4 border-b border-border py-2"
+                                                >
+                                                    <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+                                                        {key}
+                                                    </span>
+                                                    <span className="text-right font-mono text-sm break-all text-foreground/90">
+                                                        {value}
+                                                    </span>
+                                                </div>
+                                            ),
+                                    )}
                                 </>
                             )}
 
@@ -289,38 +331,42 @@ export default function RecordShow({
                                     Server
                                 </span>
                                 <span className="font-mono text-sm text-foreground/90">
-                                    {payload.server || 'Unknown'}
+                                    {server || 'Not captured'}
                                 </span>
                             </div>
 
                             <div className="flex items-center justify-between py-2">
                                 <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                                    Peak Memory
+                                    {payload.memory_scope === 'process'
+                                        ? 'Peak memory (process RSS)'
+                                        : 'Peak memory'}
                                 </span>
                                 <span className="font-mono text-sm text-foreground/90">
-                                    {(
-                                        (payload.peak_memory_usage || 0) /
-                                        1024 /
-                                        1024
-                                    ).toFixed(2)}{' '}
-                                    MB
+                                    {byteSize(payload.peak_memory_usage)}
                                 </span>
                             </div>
                         </div>
 
-                        <div className="pt-6">
-                            <h3 className="mb-4 text-xs font-bold text-foreground uppercase">
-                                User
-                            </h3>
-                            <div className="flex items-center justify-between border-b border-border py-2">
-                                <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                                    IP
-                                </span>
-                                <span className="font-mono text-sm text-foreground/90">
-                                    {payload.ip || '127.0.0.1'}
-                                </span>
+                        {isRequest && (
+                            <div className="grid grid-cols-1 gap-x-12 md:grid-cols-2">
+                                {[
+                                    ['User ID', user],
+                                    ['IP', textField(payload.ip)],
+                                ].map(([key, value]) => (
+                                    <div
+                                        key={key}
+                                        className="flex items-center justify-between gap-4 border-b border-border py-2"
+                                    >
+                                        <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+                                            {key}
+                                        </span>
+                                        <span className="font-mono text-sm break-all">
+                                            {value || 'Not captured'}
+                                        </span>
+                                    </div>
+                                ))}
                             </div>
-                        </div>
+                        )}
 
                         <div className="pt-6">
                             <div className="mb-4 flex items-center justify-between">
@@ -329,20 +375,28 @@ export default function RecordShow({
                                 </h3>
                                 <div className="flex gap-4 rounded bg-muted px-2 py-1 text-[9px] font-bold uppercase">
                                     <span>
-                                        Events{' '}
+                                        Total{' '}
                                         <span className="ml-1 text-foreground">
                                             {totalEvents}
+                                            {relatedRecords.length >= 200
+                                                ? '+'
+                                                : ''}
                                         </span>
                                     </span>
                                     <span>
                                         Duration{' '}
                                         <span className="ml-1 text-foreground">
-                                            {durationMs.toFixed(2)}
-                                            ms
+                                            {duration || '—'}
                                         </span>
                                     </span>
                                 </div>
                             </div>
+                            {relatedRecords.length >= 200 && (
+                                <p className="text-xs text-muted-foreground">
+                                    The timeline is limited to 200 records.
+                                    Counts from linked events may be incomplete.
+                                </p>
+                            )}
                             <div className="grid grid-cols-1 gap-x-12 md:grid-cols-2">
                                 {events.map((event, i) => (
                                     <div
@@ -354,7 +408,10 @@ export default function RecordShow({
                                         </span>
                                         <div className="flex items-center gap-2">
                                             <span className="font-mono text-sm text-foreground/90">
-                                                {event.count} Events
+                                                {event.count}{' '}
+                                                {event.count === 1
+                                                    ? 'event'
+                                                    : 'events'}
                                             </span>
                                         </div>
                                     </div>
@@ -364,63 +421,64 @@ export default function RecordShow({
                     </div>
                 </Card>
 
-                {/* Headers Card */}
-                <Card className="border-border bg-card shadow-2xl">
-                    <Collapsible
-                        open={expandedHeaders}
-                        onOpenChange={setExpandedHeaders}
-                    >
-                        <CollapsibleTrigger asChild>
-                            <div className="flex cursor-pointer items-center justify-between p-4 transition-colors hover:bg-muted/30">
-                                <h3 className="text-xs font-bold text-foreground uppercase">
+                {isRequest && (
+                    <Card className="border-border bg-card shadow-2xl">
+                        <Collapsible
+                            open={expandedHeaders}
+                            onOpenChange={setExpandedHeaders}
+                        >
+                            <CollapsibleTrigger className="flex w-full items-center justify-between p-4 hover:bg-muted/30">
+                                <span className="text-xs font-bold uppercase">
                                     Headers
-                                </h3>
-                                <div className="flex h-5 w-5 items-center justify-center rounded bg-muted">
+                                </span>
+                                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    {Object.keys(requestHeaders).length} request
+                                    · {Object.keys(responseHeaders).length}{' '}
+                                    response
                                     {expandedHeaders ? (
-                                        <ChevronDown className="h-3 w-3" />
+                                        <ChevronDown className="size-4" />
                                     ) : (
-                                        <ChevronRight className="h-3 w-3" />
+                                        <ChevronRight className="size-4" />
                                     )}
-                                </div>
-                            </div>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                            <div className="border-t border-border p-6 text-xs">
-                                {(() => {
-                                    let headersObj = payload.headers || {};
-
-                                    if (typeof headersObj === 'string') {
-                                        try {
-                                            headersObj = JSON.parse(headersObj);
-                                        } catch {
-                                            // ignore
-                                        }
-                                    }
-
-                                    return (
-                                        <CodeBlock
-                                            language="json"
-                                            style={vscDarkPlus}
-                                            customStyle={{
-                                                margin: 0,
-                                                borderRadius: '0.5rem',
-                                                border: '1px solid hsl(var(--border))',
-                                            }}
-                                            wrapLines={true}
-                                            wrapLongLines={true}
-                                        >
-                                            {JSON.stringify(
-                                                headersObj,
-                                                null,
-                                                4,
-                                            )}
-                                        </CodeBlock>
-                                    );
-                                })()}
-                            </div>
-                        </CollapsibleContent>
-                    </Collapsible>
-                </Card>
+                                </span>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent className="grid gap-4 border-t border-border p-4 md:grid-cols-2">
+                                {[
+                                    {
+                                        label: 'Request headers',
+                                        fields: requestHeaders,
+                                    },
+                                    {
+                                        label: 'Response headers',
+                                        fields: responseHeaders,
+                                    },
+                                ].map(({ label, fields }) => (
+                                    <section
+                                        className="min-w-0 space-y-2"
+                                        key={label}
+                                    >
+                                        <h3 className="text-xs font-semibold">
+                                            {label}
+                                        </h3>
+                                        {Object.keys(fields).length ? (
+                                            <pre className="rounded-md bg-muted p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                                                {JSON.stringify(
+                                                    fields,
+                                                    null,
+                                                    2,
+                                                )}
+                                            </pre>
+                                        ) : (
+                                            <p className="text-xs text-muted-foreground">
+                                                No headers captured
+                                            </p>
+                                        )}
+                                    </section>
+                                ))}
+                            </CollapsibleContent>
+                        </Collapsible>
+                    </Card>
+                )}
 
                 {/* Request Payload Card */}
                 {(() => {
@@ -497,7 +555,7 @@ export default function RecordShow({
                         </h3>
                         <div className="flex gap-12 text-[10px] font-bold text-muted-foreground uppercase">
                             <span>0ms</span>
-                            <span>{durationMs.toFixed(0)}ms</span>
+                            <span>{duration || '—'}</span>
                         </div>
                     </div>
 
@@ -519,12 +577,12 @@ export default function RecordShow({
                                     </span>
                                     {isRequest && (
                                         <Badge className="h-3 rounded-sm border-none bg-emerald-500 px-1 text-[9px]">
-                                            {payload.status_code}
+                                            {payload.status_code ||
+                                                'Not captured'}
                                         </Badge>
                                     )}
                                     <span className="font-mono text-[10px] text-foreground">
-                                        {durationMs.toFixed(2)}
-                                        ms
+                                        {duration || '—'}
                                     </span>
                                     <span className="font-mono text-[10px] text-muted-foreground">
                                         {title}
@@ -536,83 +594,62 @@ export default function RecordShow({
                             <div className="mt-4 ml-4 space-y-3">
                                 {isRequest && (
                                     <>
-                                        <div className="group flex items-center justify-between">
-                                            <span className="text-[10px] font-bold tracking-tighter text-muted-foreground/60 uppercase">
-                                                Bootstrap
-                                            </span>
-                                            <div className="flex h-6 w-[70%] items-center justify-between rounded border border-border bg-muted px-3">
-                                                <span className="text-[10px] font-bold uppercase">
-                                                    Bootstrap
-                                                </span>
-                                                <span className="font-mono text-[10px]">
-                                                    {(
-                                                        (payload.bootstrap ||
-                                                            0) / 1000
-                                                    ).toFixed(2)}
-                                                    ms
+                                        {stages.map(([key, label]) => (
+                                            <div
+                                                key={key}
+                                                className="flex items-center justify-between border-b border-border py-1 text-xs text-muted-foreground"
+                                            >
+                                                <span>{label}</span>
+                                                <span className="font-mono">
+                                                    {durationLabel({
+                                                        duration: payload[key],
+                                                    })}
                                                 </span>
                                             </div>
-                                        </div>
-
+                                        ))}
+                                        {relatedRecords.length > 0 && (
+                                            <h3 className="pt-3 text-xs font-bold uppercase">
+                                                Trace events
+                                            </h3>
+                                        )}
                                         {relatedRecords.map((sub, i) => (
                                             <div
-                                                key={i}
-                                                className={`group flex items-center justify-between ${highlight_record_id === sub.id ? 'rounded ring-1 ring-blue-500 ring-offset-2 ring-offset-[#111111]' : ''}`}
+                                                key={sub.id ?? i}
+                                                className={
+                                                    sub.id ===
+                                                    highlight_record_id
+                                                        ? 'rounded ring-1 ring-primary'
+                                                        : ''
+                                                }
                                             >
-                                                <div className="ml-4 flex items-center gap-2">
-                                                    <div
-                                                        className={`h-1.5 w-1.5 rounded-full border ${sub.type === 'query' ? 'border-blue-500/50' : 'border-red-500/50'}`}
-                                                    ></div>
-                                                    <span
-                                                        className={`text-[10px] font-bold tracking-tighter uppercase ${sub.type === 'query' ? 'text-blue-500' : 'text-red-500'}`}
-                                                    >
+                                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                                    <Badge variant="outline">
                                                         {sub.type}
+                                                    </Badge>
+                                                    <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
+                                                        {textField(
+                                                            subLabel(sub),
+                                                        ) || sub.type}
                                                     </span>
-                                                    <span className="line-clamp-1 max-w-[400px] font-mono text-[10px] text-muted-foreground">
-                                                        {subLabel(sub)}
+                                                    <span className="text-muted-foreground">
+                                                        {sub.service_name ||
+                                                            sub.payload
+                                                                ?.service_name}
                                                     </span>
-                                                </div>
-                                                <div
-                                                    className={`flex h-6 min-w-[80px] items-center justify-between rounded border px-3 ${sub.type === 'query' ? 'border-blue-500/20 bg-blue-500/10' : 'border-red-500/20 bg-red-500/10'}`}
-                                                >
-                                                    <span
-                                                        className={`text-[10px] font-bold uppercase ${sub.type === 'query' ? 'text-blue-400' : 'text-red-400'}`}
-                                                    >
-                                                        {sub.type}
-                                                    </span>
-                                                    <span
-                                                        className={`font-mono text-[10px] ${sub.type === 'query' ? 'text-blue-400' : 'text-red-400'}`}
-                                                    >
-                                                        {sub.type === 'query'
-                                                            ? (
-                                                                  (sub.payload
-                                                                      .duration ||
-                                                                      0) / 1000
-                                                              ).toFixed(2) +
-                                                              'ms'
-                                                            : ''}
+                                                    <span className="font-mono">
+                                                        {durationLabel(
+                                                            sub.payload || {},
+                                                        )}
                                                     </span>
                                                 </div>
                                             </div>
                                         ))}
-
-                                        <div className="group flex items-center justify-between">
-                                            <span className="text-[10px] font-bold tracking-tighter text-muted-foreground/60 uppercase">
-                                                Controller
-                                            </span>
-                                            <div className="flex h-6 w-[40%] items-center justify-between rounded border border-border bg-muted px-3">
-                                                <span className="text-[10px] font-bold uppercase">
-                                                    Controller
-                                                </span>
-                                                <span className="font-mono text-[10px]">
-                                                    {(
-                                                        (payload.render || 0) /
-                                                        1000
-                                                    ).toFixed(2)}
-                                                    ms
-                                                </span>
-                                            </div>
-                                        </div>
+                                        {!stages.length &&
+                                            !relatedRecords.length && (
+                                                <p className="text-xs text-muted-foreground">
+                                                    No linked events captured
+                                                </p>
+                                            )}
                                     </>
                                 )}
 
