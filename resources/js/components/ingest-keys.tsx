@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
-import { Copy, KeyRound, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { Check, Copy, KeyRound, Plus } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { copyInput } from '@/lib/copy-input';
 
 type KeyInfo = {
     id: number | 'legacy';
@@ -210,33 +211,9 @@ export function IngestKeys({ endpoint, keys, legacy }: Props) {
                                 application server. You will only see it once.
                             </DialogDescription>
                         </DialogHeader>
-                        <div className="flex min-w-0 gap-2">
-                            <Input
-                                readOnly
-                                aria-label="New ingestion key"
-                                value={revealed}
-                                className="font-mono text-xs"
-                                onFocus={(e) => e.target.select()}
-                            />
-                            <Button
-                                onClick={async () => {
-                                    try {
-                                        await navigator.clipboard.writeText(
-                                            revealed,
-                                        );
-                                        toast.success('Key copied');
-                                    } catch {
-                                        toast.error(
-                                            'Select the key and copy it manually.',
-                                        );
-                                    }
-                                }}
-                            >
-                                <Copy />
-                                Copy
-                            </Button>
-                        </div>
+                        {revealed && <NewKeyField token={revealed} />}
                         <Button
+                            type="button"
                             variant="outline"
                             onClick={() => setRevealed('')}
                         >
@@ -283,5 +260,53 @@ export function IngestKeys({ endpoint, keys, legacy }: Props) {
                 </Dialog>
             </CardContent>
         </Card>
+    );
+}
+
+function NewKeyField({ token }: { token: string }) {
+    const input = useRef<HTMLInputElement>(null);
+    const [status, setStatus] = useState<
+        'idle' | 'copying' | 'copied' | 'manual'
+    >('idle');
+
+    async function copy() {
+        if (!input.current || status === 'copying') {
+            return;
+        }
+
+        setStatus('copying');
+        setStatus((await copyInput(input.current)) ? 'copied' : 'manual');
+    }
+
+    return (
+        <div className="min-w-0 space-y-2">
+            <div className="flex gap-2">
+                <Input
+                    ref={input}
+                    readOnly
+                    aria-label="New ingestion key"
+                    value={token}
+                    className="font-mono text-xs"
+                    onFocus={(event) => event.currentTarget.select()}
+                />
+                <Button
+                    type="button"
+                    onClick={copy}
+                    disabled={status === 'copying'}
+                    className="min-w-24"
+                >
+                    {status === 'copied' ? <Check /> : <Copy />}
+                    <span aria-live="polite">
+                        {status === 'copied' ? 'Copied' : 'Copy'}
+                    </span>
+                </Button>
+            </div>
+            {status === 'manual' && (
+                <p role="alert" className="text-sm text-muted-foreground">
+                    Automatic copy failed. Copy the selected key using Ctrl+C,
+                    ⌘C, or your device’s Copy menu.
+                </p>
+            )}
+        </div>
     );
 }
