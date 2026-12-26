@@ -123,7 +123,7 @@ export default function QueriesIndex({
                                                             }
                                                         </div>
                                                         <div className="flex items-center gap-2">
-                                                            <div className="h-2 w-2 rounded-full bg-white/40" />
+                                                            <div className="h-2 w-2 rounded-full bg-chart-1" />
                                                             <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                                                 Queries:
                                                             </span>
@@ -144,7 +144,7 @@ export default function QueriesIndex({
                                     <Bar
                                         dataKey="total"
                                         name="Total Queries"
-                                        fill="rgba(255,255,255,0.4)"
+                                        fill="var(--chart-1)"
                                         radius={[2, 2, 0, 0]}
                                     />
                                 </BarChart>
@@ -168,8 +168,8 @@ export default function QueriesIndex({
                                     <Area
                                         type="monotone"
                                         dataKey="avg_duration"
-                                        stroke="#f97316"
-                                        fill="#f97316"
+                                        stroke="var(--chart-2)"
+                                        fill="var(--chart-2)"
                                         fillOpacity={0.1}
                                         strokeWidth={2}
                                     />

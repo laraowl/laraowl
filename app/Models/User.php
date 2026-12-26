@@ -8,6 +8,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -19,6 +20,26 @@ class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasTeams, Notifiable, TwoFactorAuthenticatable;
+
+    /**
+     * Clean up private custom themes when a user account is deleted.
+     */
+    protected static function booted(): void
+    {
+        static::deleting(function (User $user): void {
+            $user->themes()->where('is_shared', false)->delete();
+        });
+    }
+
+    /**
+     * Custom themes created by this user.
+     *
+     * @return HasMany<Theme, $this>
+     */
+    public function themes(): HasMany
+    {
+        return $this->hasMany(Theme::class);
+    }
 
     /**
      * Determine whether this user administers the LaraOwl instance itself.

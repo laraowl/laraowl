@@ -15,7 +15,7 @@ export default function AppSidebarLayout({
             <AppSidebar />
             <AppContent
                 variant="sidebar"
-                className="flex min-h-screen min-w-0 flex-col bg-[#050505]"
+                className="flex min-h-screen min-w-0 flex-col bg-background"
             >
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
                 <div className="mx-auto w-full max-w-7xl flex-1 animate-in space-y-8 p-6 duration-500 fade-in md:p-8">

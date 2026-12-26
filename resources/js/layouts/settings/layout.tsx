@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
+import { edit as editAppearance } from '@/routes/appearance';
 import { index as mcpTokens } from '@/routes/mcp-tokens';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
@@ -23,6 +24,11 @@ const sidebarNavItems: NavItem[] = [
         icon: null,
     },
     {
+        title: 'Appearance',
+        href: editAppearance(),
+        icon: null,
+    },
+    {
         title: 'Teams',
         href: teams(),
         icon: null,
@@ -34,7 +40,10 @@ const sidebarNavItems: NavItem[] = [
     },
 ];
 
-export default function SettingsLayout({ children }: PropsWithChildren) {
+export default function SettingsLayout({
+    children,
+    wide = false,
+}: PropsWithChildren<{ wide?: boolean }>) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
     return (
@@ -73,8 +82,20 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
 
                 <Separator className="my-6 lg:hidden" />
 
-                <div className="flex-1 md:max-w-2xl">
-                    <section className="max-w-xl space-y-12">
+                <div
+                    className={
+                        wide
+                            ? 'min-w-0 flex-1 md:max-w-4xl'
+                            : 'flex-1 md:max-w-2xl'
+                    }
+                >
+                    <section
+                        className={
+                            wide
+                                ? 'max-w-3xl space-y-12'
+                                : 'max-w-xl space-y-12'
+                        }
+                    >
                         {children}
                     </section>
                 </div>

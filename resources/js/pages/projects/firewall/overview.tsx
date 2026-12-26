@@ -424,7 +424,7 @@ export default function FirewallOverview({
                                             <CartesianGrid
                                                 strokeDasharray="3 3"
                                                 vertical={false}
-                                                stroke="rgba(255,255,255,0.03)"
+                                                stroke="var(--border)"
                                             />
                                             <XAxis
                                                 dataKey="time"
@@ -432,7 +432,7 @@ export default function FirewallOverview({
                                                 tickLine={false}
                                                 tick={{
                                                     fontSize: 9,
-                                                    fill: 'rgba(255,255,255,0.4)',
+                                                    fill: 'var(--muted-foreground)',
                                                     fontWeight: 600,
                                                 }}
                                                 minTickGap={60}
@@ -453,7 +453,7 @@ export default function FirewallOverview({
                                                 tickLine={false}
                                                 tick={{
                                                     fontSize: 9,
-                                                    fill: 'rgba(255,255,255,0.4)',
+                                                    fill: 'var(--muted-foreground)',
                                                     fontWeight: 600,
                                                 }}
                                             />
@@ -469,8 +469,8 @@ export default function FirewallOverview({
                                                         payload.length
                                                     ) {
                                                         return (
-                                                            <div className="animate-in rounded-xl border border-white/10 bg-[#09090b] p-4 shadow-2xl backdrop-blur-xl duration-200 fade-in zoom-in">
-                                                                <p className="mb-3 border-b border-white/5 pb-2 text-[10px] font-black tracking-widest text-muted-foreground uppercase">
+                                                            <div className="animate-in rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-2xl backdrop-blur-xl duration-200 fade-in zoom-in">
+                                                                <p className="mb-3 border-b border-border pb-2 text-[10px] font-black tracking-widest text-muted-foreground uppercase">
                                                                     {label
                                                                         ? new Date(
                                                                               label,

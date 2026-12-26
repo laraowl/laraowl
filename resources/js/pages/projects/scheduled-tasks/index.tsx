@@ -157,7 +157,7 @@ export default function ScheduledTasksIndex({
                                         <Bar
                                             dataKey="ok"
                                             name="Success"
-                                            fill="rgba(255,255,255,0.4)"
+                                            fill="var(--chart-1)"
                                             radius={[2, 2, 0, 0]}
                                             stackId="a"
                                         />

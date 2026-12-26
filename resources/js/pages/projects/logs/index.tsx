@@ -156,7 +156,7 @@ export default function LogsIndex({ records }: { records: any }) {
 
             {/* Details Side Panel */}
             {selectedLog && (
-                <div className="fixed inset-y-0 right-0 z-50 flex w-[450px] animate-in flex-col border-l border-border bg-[#0f0f0f] shadow-2xl duration-300 slide-in-from-right">
+                <div className="fixed inset-y-0 right-0 z-50 flex w-[450px] animate-in flex-col border-l border-border bg-card shadow-2xl duration-300 slide-in-from-right">
                     <div className="flex items-center justify-between border-b border-border bg-muted/30 p-4">
                         <div className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
                             {new Date(selectedLog.created_at).toLocaleString()}{' '}
@@ -164,7 +164,7 @@ export default function LogsIndex({ records }: { records: any }) {
                         </div>
                         <button
                             onClick={() => setSelectedLog(null)}
-                            className="rounded p-1 transition-colors hover:bg-white/10"
+                            className="rounded p-1 transition-colors hover:bg-accent"
                         >
                             <X className="h-4 w-4" />
                         </button>
@@ -209,7 +209,7 @@ export default function LogsIndex({ records }: { records: any }) {
                                 </div>
                                 <Badge
                                     variant="outline"
-                                    className="text-[9px] uppercase group-hover:bg-white/10"
+                                    className="text-[9px] uppercase group-hover:bg-accent"
                                 >
                                     {selectedLog.payload.execution_source ||
                                         'REQUEST'}{' '}

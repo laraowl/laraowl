@@ -32,10 +32,7 @@ export function UserMenuContent({ user }: Props) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-                <DropdownMenuItem
-                    asChild
-                    className="cursor-pointer rounded-[8px]"
-                >
+                <DropdownMenuItem asChild className="cursor-pointer rounded-md">
                     <Link href={edit()} prefetch onClick={cleanup}>
                         <Settings className="text-muted-foreground" />
                         Settings
@@ -44,7 +41,7 @@ export function UserMenuContent({ user }: Props) {
             </DropdownMenuGroup>
             <DropdownMenuItem
                 asChild
-                className="w-full cursor-pointer rounded-[8px]"
+                className="w-full cursor-pointer rounded-md"
             >
                 <Link
                     href="/logout"

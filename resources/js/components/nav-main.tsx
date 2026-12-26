@@ -35,8 +35,8 @@ export function NavMain({
                             tooltip={{ children: item.title }}
                             className={`group/menu-item transition-all duration-200 ${
                                 active(item)
-                                    ? 'bg-white/10 font-bold text-foreground shadow-[0_0_15px_rgba(255,255,255,0.05)]'
-                                    : 'text-foreground/50 hover:bg-muted hover:text-foreground'
+                                    ? 'bg-sidebar-accent font-bold text-sidebar-accent-foreground'
+                                    : 'text-sidebar-foreground/60 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground'
                             } `}
                         >
                             <Link
