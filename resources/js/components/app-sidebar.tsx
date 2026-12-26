@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 
 import {
     LayoutGrid,
+    ChartNoAxesCombined,
     Workflow,
     HardDrive,
     Tags,
@@ -250,6 +251,11 @@ export function AppSidebar() {
                                     `/${teamSlug}/${projectSlug}/issues`,
                                 ),
                                 icon: AlertCircle,
+                            },
+                            {
+                                title: 'Insights',
+                                href: `/${teamSlug}/${projectSlug}/insights`,
+                                icon: ChartNoAxesCombined,
                             },
                         ]}
                         label="Platform"

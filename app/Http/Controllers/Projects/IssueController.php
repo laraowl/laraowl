@@ -82,6 +82,10 @@ class IssueController extends Controller
     {
         $validated = $request->validate([
             'status' => 'sometimes|string|in:open,resolved,ignored',
+            'fixed_release' => ['nullable', 'prohibited_unless:status,resolved', 'string', 'size:64',
+                Rule::exists('project_releases','identity')->where('project_id',$project->id)
+                    ->where('scope', \Illuminate\Support\Facades\DB::table('project_releases')->where('project_id',$project->id)
+                        ->where('identity',$issue->last_release)->value('scope') ?? '')],
             'priority' => 'sometimes|string|in:none,low,medium,high,critical',
             'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists('team_members', 'user_id')->where('team_id', $current_team->id)],
         ]);

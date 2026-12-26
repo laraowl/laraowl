@@ -406,7 +406,7 @@ class AlertService
     {
         $id = AlertDelivery::query()->insertGetId([
             'incident_id' => $incident, 'category' => $rule->event_type,
-            'target_type' => $issueId ? 'issue' : ($flow ? 'flow' : $rule->event_type), 'target_id' => $issueId ?? $flow,
+            'target_type' => $issueId ? 'issue' : ($flow ? 'flow' : (str_starts_with($title, 'Release regression · ') ? 'releases' : $rule->event_type)), 'target_id' => $issueId ?? $flow,
             'project_id' => $rule->project_id, 'title' => mb_substr($title, 0, 300),
             'message' => mb_substr($message, 0, 1000), 'created_at' => now(),
         ]);

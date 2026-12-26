@@ -51,6 +51,7 @@ final class NoticeLinks
                 'storage' => route('project.storage', $params, false),
                 'job_failed' => route('jobs', $params, false),
                 'error_spike' => route('exceptions', $params, false),
+                'releases' => route('insights', $params + ['tab' => 'regressions'], false),
                 'performance_anomaly' => route('insights', $params, false),
                 'uptime_down', 'heartbeat_failed' => route('uptime', $params, false),
                 default => route('dashboard', $params, false),

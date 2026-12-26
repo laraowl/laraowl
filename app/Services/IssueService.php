@@ -93,6 +93,10 @@ class IssueService
 
     private function applyUpdate(Issue $issue, array $data): Issue
     {
+        if (($data['status'] ?? null) === 'resolved') {
+            $issue->fixed_release = $data['fixed_release'] ?? null;
+        }
+        unset($data['fixed_release']);
         $oldStatus = $issue->status;
         $oldPriority = $issue->priority;
         $oldAssignee = $issue->assigned_to;

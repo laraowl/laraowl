@@ -4,11 +4,41 @@ namespace App\Services;
 
 use App\Models\Project;
 use App\Models\Record;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 class MonitoringInsights
 {
     private const STAGES = ['bootstrap', 'before_middleware', 'action', 'render', 'after_middleware', 'sending', 'terminating'];
+
+    private const METRICS = 'SUM(count) AS requests, SUM(server_error_count) AS errors, SUM(sum_duration) AS duration_total, SUM(count_duration) AS timed, MAX(max_duration) AS peak';
+
+    private static function formatTotals(object $row): array
+    {
+        return [
+            'requests' => (int) $row->requests, 'errors' => (int) $row->errors,
+            'mean_ms' => $row->timed ? round($row->duration_total / $row->timed / 1000, 2) : null,
+            'max_ms' => $row->peak === null ? null : round($row->peak / 1000, 2),
+        ];
+    }
+
+    private function totals(Project $project, CarbonInterface $start, CarbonInterface $end): array
+    {
+        $row = DB::table('record_rollups')->where('project_id', $project->id)
+            ->where('type', 'request')->whereBetween('bucket', [$start, $end])
+            ->selectRaw(self::METRICS)->first();
+
+        return self::formatTotals($row);
+    }
+
+    public function periodTotals(Project $project, CarbonInterface $lastDay, int $days): array
+    {
+        $start = $lastDay->copy()->subDays($days - 1)->startOfDay();
+        $end = $lastDay->copy()->endOfDay();
+
+        return ['start' => $start->toDateString(), 'end' => $end->toDateString()]
+            + $this->totals($project, $start, $end);
+    }
 
     public function history(Project $project, int $hours): array
     {
@@ -16,21 +46,13 @@ class MonitoringInsights
         $range = [$end->copy()->subHours($hours - 1), $end];
         $base = DB::table('record_group_rollups')->where('project_id', $project->id)
             ->where('type', 'request')->whereBetween('bucket', $range);
-        $metrics = 'SUM(count) AS requests, SUM(server_error_count) AS errors, SUM(sum_duration) AS duration_total, SUM(count_duration) AS timed, MAX(max_duration) AS peak';
-        $format = static fn ($row) => [
-            'requests' => (int) $row->requests, 'errors' => (int) $row->errors,
-            'mean_ms' => $row->timed ? round($row->duration_total / $row->timed / 1000, 2) : null,
-            'max_ms' => $row->peak === null ? null : round($row->peak / 1000, 2),
-        ];
 
         return [
             'since' => $range[0]->toIso8601String(),
-            'totals' => $format(DB::table('record_rollups')->where('project_id', $project->id)
-                ->where('type', 'request')->whereBetween('bucket', [$range[0], now()])
-                ->selectRaw($metrics)->first()),
-            'routes' => $base->select('label', 'sublabel')->selectRaw($metrics)
+            'totals' => $this->totals($project, $range[0], now()),
+            'routes' => $base->select('label', 'sublabel')->selectRaw(self::METRICS)
                 ->groupBy('label', 'sublabel')->orderByDesc('requests')->orderBy('label')->orderBy('sublabel')
-                ->limit(25)->get()->map(fn ($row) => ['endpoint' => trim($row->label.' '.$row->sublabel)] + $format($row))->all(),
+                ->limit(25)->get()->map(fn ($row) => ['endpoint' => trim($row->label.' '.$row->sublabel)] + self::formatTotals($row))->all(),
         ];
     }
 

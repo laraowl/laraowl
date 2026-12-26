@@ -126,7 +126,7 @@ export default function Dashboard({
                     href={`/${teamSlug}/${projectSlug}/insights`}
                     className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
                 >
-                    Performance insights <ArrowUpRight className="size-4" />
+                    Insights <ArrowUpRight className="size-4" />
                 </Link>
                 {/* Section: Health & Setup */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

@@ -73,6 +73,7 @@ class IngestService
             };
             // Keep all chunks in the same minute even when a batch crosses a boundary.
             $seenAt = now();
+            Releases::ingest($project, $records);
             $exceptions = 0;
             $failedJobs = [];
 

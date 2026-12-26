@@ -66,6 +66,7 @@ Route::prefix('{current_team}/{project}')
         Route::get('dashboard', [RecordController::class, 'index'])->name('dashboard');
 
         Route::get('flows/{run?}', FlowController::class)->whereNumber('run')->name('flows');
+        Route::get('releases', \App\Http\Controllers\Projects\ReleaseController::class)->name('releases');
         Route::get('insights', InsightsController::class)->name('insights');
 
         Route::get('search', [ExploreController::class, 'search'])->name('project.search');

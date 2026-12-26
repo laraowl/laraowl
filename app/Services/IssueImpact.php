@@ -20,7 +20,13 @@ final class IssueImpact
         $new = $issue->wasRecentlyCreated;
         $issue = $project->issues()->lockForUpdate()->findOrFail($issue->id);
         $issue->wasRecentlyCreated = $new;
+        $release = Releases::metadata($project->id, $record->payload)['identity'] ?? null;
+        if ($new) {
+            $issue->first_release = $release;
+        }
+        $issue->last_release = $release;
         if ($issue->status === 'resolved') {
+            $issue->regressed_release = $release;
             $issue->status = 'open';
             $issue->resolved_at = null;
             $issue->regressions++;
