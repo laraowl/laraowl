@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ThemeService;
 use App\Services\UpdateService;
 use App\Support\Version;
 use Illuminate\Http\Request;
@@ -105,6 +106,7 @@ class HandleInertiaRequests extends Middleware
             'to' => fn () => $request->query('to'),
             'version' => Version::current(),
             'update' => fn () => $this->pendingUpdate($user),
+            'theme' => fn () => app(ThemeService::class)->sharedPayload($request),
             'flash' => [
                 'mcpToken' => fn () => $request->routeIs('mcp-tokens.index') ? $request->session()->pull('mcpToken') : null,
             ],

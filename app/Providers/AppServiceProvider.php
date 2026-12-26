@@ -4,13 +4,16 @@ namespace App\Providers;
 
 use App\Events\ProjectAlert;
 use App\Services\MemberMail;
+use App\Services\ThemeService;
 use Carbon\CarbonImmutable;
 use Illuminate\Queue\Events\QueueBusy;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\View\View as BladeView;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -19,7 +22,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(ThemeService::class);
     }
 
     /**
@@ -28,6 +31,19 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        View::composer('app', function (BladeView $view): void {
+            $themeService = app(ThemeService::class);
+            $request = request();
+            $appearance = $themeService->resolveAppearance($request);
+            $theme = $themeService->resolveTheme($request);
+
+            $view->with([
+                'appearance' => $appearance,
+                'themeSlug' => $theme['slug'],
+                'themeCss' => $themeService->toCss($theme),
+            ]);
+        });
 
         Event::listen(ProjectAlert::class, MemberMail::class);
         Event::listen(QueueBusy::class, function ($event) {

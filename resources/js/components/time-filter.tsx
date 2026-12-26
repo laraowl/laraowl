@@ -93,7 +93,7 @@ export function TimeFilter() {
             {/* Mobile/Small Screen Preset Dropdown */}
             <div className="lg:hidden">
                 <DropdownMenu>
-                    <DropdownMenuTrigger className="inline-flex h-8 items-center justify-center gap-1 rounded-full border border-border bg-muted px-2 text-[10px] font-bold tracking-tight uppercase transition-colors hover:bg-muted/80 sm:gap-2 sm:px-3">
+                    <DropdownMenuTrigger className="inline-flex h-8 items-center justify-center gap-1 rounded-4xl border border-border bg-muted px-2 text-[10px] font-bold tracking-tight uppercase transition-colors hover:bg-muted/80 sm:gap-2 sm:px-3">
                         <span>{selected.label}</span>
                         <ChevronDown className="size-3 opacity-50" />
                     </DropdownMenuTrigger>
@@ -124,7 +124,7 @@ export function TimeFilter() {
                 <PopoverTrigger
                     aria-label={isCustom ? 'Custom Range' : 'Custom'}
                     className={cn(
-                        'inline-flex size-8 items-center justify-center gap-2 rounded-full border border-border bg-muted text-foreground transition-colors hover:bg-primary/10 sm:w-auto sm:px-3 md:h-9 md:px-4',
+                        'inline-flex size-8 items-center justify-center gap-2 rounded-4xl border border-border bg-muted text-foreground transition-colors hover:bg-primary/10 sm:w-auto sm:px-3 md:h-9 md:px-4',
                         isCustom &&
                             'border-emerald-500/50 bg-emerald-500/10 text-emerald-500',
                     )}

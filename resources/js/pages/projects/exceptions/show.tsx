@@ -115,7 +115,7 @@ export default function ExceptionDetails({
                 {/* Code Preview Section */}
                 {firstFrame.file && (
                     <Card className="overflow-hidden border-border bg-card font-mono shadow-2xl">
-                        <div className="flex items-center justify-between border-b border-border bg-white/[0.03] px-4 py-2">
+                        <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2">
                             <div className="flex items-center gap-2">
                                 <div className="h-2 w-2 rounded-full bg-blue-500"></div>
                                 <span className="max-w-md truncate text-[10px] font-bold text-foreground">

@@ -223,11 +223,11 @@ export function AppSidebar() {
                     href={dashboardUrl}
                     prefetch
                     aria-label={props.name}
-                    className="flex h-9 min-w-0 items-center gap-2.5 rounded-[10px] px-2 text-base font-bold tracking-tight outline-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                    className="flex h-9 min-w-0 items-center gap-2.5 rounded-lg px-2 text-base font-bold tracking-tight outline-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                 >
                     <AppLogoIcon
                         alt=""
-                        className="size-8 shrink-0 rounded-[9px] bg-neutral-900 object-contain p-0.5"
+                        className="size-8 shrink-0 rounded-md bg-neutral-900 object-contain p-0.5"
                     />
                     <span className="truncate group-data-[collapsible=icon]:hidden">
                         {props.name}

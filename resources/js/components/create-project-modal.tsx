@@ -71,7 +71,7 @@ export default function CreateProjectModal({ children }: PropsWithChildren) {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>{children}</DialogTrigger>
-            <DialogContent className="overflow-hidden rounded-2xl border border-border bg-[#09090b] p-0 text-foreground shadow-2xl sm:max-w-[440px]">
+            <DialogContent className="overflow-hidden rounded-2xl border border-border bg-popover p-0 text-popover-foreground shadow-2xl sm:max-w-[440px]">
                 <form onSubmit={handleSubmit}>
                     <div className="space-y-6 p-6">
                         <DialogHeader>
@@ -142,7 +142,7 @@ export default function CreateProjectModal({ children }: PropsWithChildren) {
                                         <SelectTrigger className="h-10 rounded-lg border-border bg-muted/30 focus:ring-0">
                                             <SelectValue placeholder="Select a workspace" />
                                         </SelectTrigger>
-                                        <SelectContent className="rounded-lg border-border bg-[#09090b] text-foreground">
+                                        <SelectContent className="rounded-lg border-border bg-popover text-popover-foreground">
                                             {teams.map((team: any) => (
                                                 <SelectItem
                                                     key={team.id}
@@ -215,7 +215,7 @@ export default function CreateProjectModal({ children }: PropsWithChildren) {
                         <Button
                             type="submit"
                             disabled={processing}
-                            className="h-10 rounded-lg bg-white px-6 text-sm font-semibold text-black transition-all hover:bg-white/90"
+                            className="h-10 rounded-lg px-6 text-sm font-semibold transition-all"
                         >
                             {processing ? 'Creating...' : 'Create Application'}
                         </Button>

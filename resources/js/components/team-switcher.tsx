@@ -62,7 +62,7 @@ export function TeamSwitcher({ inHeader = false }: TeamSwitcherProps) {
                     className={
                         inHeader
                             ? 'h-8 gap-1 border border-border px-2 text-foreground/70 transition-all hover:bg-muted hover:text-foreground'
-                            : 'group w-full justify-start border border-border bg-muted/30 px-2 py-6 transition-all hover:bg-white/[0.05]'
+                            : 'group w-full justify-start border border-border bg-muted/30 px-2 py-6 transition-all hover:bg-accent'
                     }
                 >
                     <div className="mr-2 flex aspect-square size-6 items-center justify-center rounded bg-blue-600/20 text-blue-400 group-data-[collapsible=icon]:mr-0">

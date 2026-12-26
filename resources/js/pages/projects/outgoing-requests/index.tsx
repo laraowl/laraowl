@@ -164,7 +164,7 @@ export default function OutgoingRequestsIndex({
                                         <Bar
                                             dataKey="ok"
                                             name="1/2/3xx"
-                                            fill="rgba(255,255,255,0.4)"
+                                            fill="var(--chart-1)"
                                             radius={[2, 2, 0, 0]}
                                             stackId="a"
                                         />

@@ -98,7 +98,7 @@ export function WorkspaceSwitcher({
                         variant="ghost"
                         aria-label={`Switch workspace: ${teamName} / ${projectName}`}
                         title={`${teamName} / ${projectName}`}
-                        className="h-10 w-full justify-start gap-2 rounded-[10px] border-sidebar-border bg-muted/30 px-3 text-[13px] group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-sidebar-accent"
+                        className="h-10 w-full justify-start gap-2 rounded-lg border-sidebar-border bg-muted/30 px-3 text-[13px] group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-sidebar-accent"
                     >
                         <Layout className="size-4 text-muted-foreground" />
                         <span className="flex min-w-0 flex-1 items-center gap-1.5 group-data-[collapsible=icon]:hidden">
@@ -170,7 +170,7 @@ export function WorkspaceSwitcher({
                                                 onSelect={() =>
                                                     switchProject(project)
                                                 }
-                                                className="group mx-1 flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2.5 transition-colors hover:bg-white/[0.03]"
+                                                className="group mx-1 flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2.5 transition-colors hover:bg-accent"
                                             >
                                                 <div className="flex min-w-0 items-center gap-3">
                                                     <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">

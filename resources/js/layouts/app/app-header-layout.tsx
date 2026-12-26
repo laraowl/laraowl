@@ -10,7 +10,7 @@ export default function AppHeaderLayout({
     return (
         <AppShell variant="header">
             <AppHeader breadcrumbs={breadcrumbs} />
-            <AppContent variant="header" className="min-h-screen bg-[#050505]">
+            <AppContent variant="header" className="min-h-screen bg-background">
                 <div className="mx-auto w-full max-w-7xl animate-in space-y-8 p-6 duration-500 fade-in md:p-8">
                     {children}
                 </div>

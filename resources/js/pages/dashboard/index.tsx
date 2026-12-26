@@ -468,7 +468,7 @@ export default function Dashboard({
                                             <Bar
                                                 dataKey="ok"
                                                 name="1/2/3xx"
-                                                fill="rgba(255,255,255,0.4)"
+                                                fill="var(--chart-1)"
                                                 radius={[2, 2, 0, 0]}
                                                 stackId="a"
                                             />
@@ -555,12 +555,12 @@ export default function Dashboard({
                                                 >
                                                     <stop
                                                         offset="5%"
-                                                        stopColor="#f97316"
-                                                        stopOpacity={0.1}
+                                                        stopColor="var(--chart-2)"
+                                                        stopOpacity={0.25}
                                                     />
                                                     <stop
                                                         offset="95%"
-                                                        stopColor="#f97316"
+                                                        stopColor="var(--chart-2)"
                                                         stopOpacity={0}
                                                     />
                                                 </linearGradient>
@@ -586,7 +586,7 @@ export default function Dashboard({
                                                                     }
                                                                 </div>
                                                                 <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-2 rounded-full bg-orange-500" />
+                                                                    <div className="h-2 w-2 rounded-full bg-chart-2" />
                                                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                                                         Avg:
                                                                     </span>
@@ -608,7 +608,7 @@ export default function Dashboard({
                                                 type="monotone"
                                                 dataKey="avg_duration"
                                                 name="Avg Duration"
-                                                stroke="#f97316"
+                                                stroke="var(--chart-2)"
                                                 strokeWidth={2}
                                                 fillOpacity={1}
                                                 fill="url(#colorAvg)"
@@ -1014,7 +1014,7 @@ export default function Dashboard({
                                                                     </span>
                                                                 </div>
                                                                 <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-2 rounded-full bg-orange-500" />
+                                                                    <div className="h-2 w-2 rounded-full bg-chart-2" />
                                                                     <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                                                         Guest:
                                                                     </span>

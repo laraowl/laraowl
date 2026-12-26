@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Settings\AppearanceController;
 use App\Http\Controllers\Settings\McpTokenController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Settings\ThemeController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\Teams\TeamMemberController;
@@ -25,7 +27,26 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:6,1')
         ->name('user-password.update');
 
-    Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
+    Route::get('settings/appearance', [AppearanceController::class, 'edit'])->name('appearance.edit');
+    Route::patch('settings/appearance', [AppearanceController::class, 'update'])
+        ->middleware('throttle:30,1')
+        ->name('appearance.update');
+    Route::patch('settings/appearance/instance-default', [AppearanceController::class, 'updateInstanceDefault'])
+        ->middleware('throttle:30,1')
+        ->name('appearance.instance-default.update');
+    Route::delete('settings/appearance/instance-default', [AppearanceController::class, 'resetInstanceDefault'])
+        ->middleware('throttle:30,1')
+        ->name('appearance.instance-default.reset');
+
+    Route::post('settings/themes', [ThemeController::class, 'store'])
+        ->middleware('throttle:30,1')
+        ->name('themes.store');
+    Route::patch('settings/themes/{theme}', [ThemeController::class, 'update'])
+        ->middleware('throttle:30,1')
+        ->name('themes.update');
+    Route::delete('settings/themes/{theme}', [ThemeController::class, 'destroy'])
+        ->middleware('throttle:30,1')
+        ->name('themes.destroy');
 
     Route::get('settings/mcp-tokens', [McpTokenController::class, 'index'])->name('mcp-tokens.index');
     Route::post('settings/mcp-tokens', [McpTokenController::class, 'store'])->name('mcp-tokens.store');

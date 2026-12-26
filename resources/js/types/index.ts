@@ -1,10 +1,12 @@
 import type { Auth } from './auth';
 import type { Team } from './teams';
+import type { SharedThemeData } from './theme';
 import type { Release } from './update';
 
 export type * from './auth';
 export type * from './navigation';
 export type * from './teams';
+export type * from './theme';
 export type * from './ui';
 export type * from './update';
 
@@ -16,6 +18,7 @@ export interface SharedData {
     teams: Team[];
     version: string;
     update: Release | null;
+    theme: SharedThemeData;
     [key: string]: unknown;
 }
 

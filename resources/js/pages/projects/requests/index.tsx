@@ -141,7 +141,7 @@ export default function RequestsIndex({
                                 </div>
                                 <div className="flex gap-4 text-[10px] font-bold tracking-tighter uppercase">
                                     <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-white/40"></span>{' '}
+                                        <span className="h-2 w-2 rounded-full bg-chart-1"></span>{' '}
                                         1/2/3xx{' '}
                                         <span className="ml-1 text-foreground">
                                             {formatCompactNumber(
@@ -234,7 +234,7 @@ export default function RequestsIndex({
                                         <Bar
                                             dataKey="ok"
                                             name="1/2/3xx"
-                                            fill="rgba(255,255,255,0.4)"
+                                            fill="var(--chart-1)"
                                             radius={[2, 2, 0, 0]}
                                             stackId="a"
                                         />
@@ -309,12 +309,12 @@ export default function RequestsIndex({
                                             >
                                                 <stop
                                                     offset="5%"
-                                                    stopColor="#3b82f6"
+                                                    stopColor="var(--chart-2)"
                                                     stopOpacity={0.3}
                                                 />
                                                 <stop
                                                     offset="95%"
-                                                    stopColor="#3b82f6"
+                                                    stopColor="var(--chart-2)"
                                                     stopOpacity={0}
                                                 />
                                             </linearGradient>
@@ -337,7 +337,7 @@ export default function RequestsIndex({
                                                                 }
                                                             </div>
                                                             <div className="flex items-center gap-2">
-                                                                <div className="h-2 w-2 rounded-full bg-blue-500" />
+                                                                <div className="h-2 w-2 rounded-full bg-chart-2" />
                                                                 <span className="text-[10px] font-medium text-muted-foreground uppercase">
                                                                     Avg:
                                                                 </span>
@@ -359,7 +359,7 @@ export default function RequestsIndex({
                                             type="monotone"
                                             dataKey="avg_duration"
                                             name="Avg Duration"
-                                            stroke="#3b82f6"
+                                            stroke="var(--chart-2)"
                                             fillOpacity={1}
                                             fill="url(#colorAvg)"
                                             strokeWidth={2}

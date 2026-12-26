@@ -1,5 +1,10 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => ($appearance ?? 'system') == 'dark'])>
+<html
+    lang="{{ str_replace('_', '-', app()->getLocale()) }}"
+    data-theme="{{ $themeSlug ?? 'default' }}"
+    data-appearance="{{ $appearance ?? 'dark' }}"
+    @class(['dark' => ($appearance ?? 'dark') === 'dark'])
+>
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,37 +13,34 @@
         <meta name="keywords" content="laravel, monitoring, error tracking, performance, dashboard">
         <meta name="robots" content="noindex, nofollow">
 
-
-        {{-- Inline script to detect system dark mode preference and apply it immediately --}}
+        {{-- Inline script to apply dark/light/system mode before first paint --}}
         <script>
             (function() {
-                const appearance = '{{ $appearance ?? "system" }}';
+                const appearance = '{{ $appearance ?? "dark" }}';
+                const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const isDark = appearance === 'dark' || (appearance === 'system' && prefersDark);
 
-                if (appearance === 'system') {
-                    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-
-                    if (prefersDark) {
-                        document.documentElement.classList.add('dark');
-                    }
-                }
+                document.documentElement.classList.toggle('dark', isDark);
+                document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
             })();
         </script>
 
-        {{-- Inline style to set the HTML background color based on our theme in app.css --}}
+        {{-- Active theme CSS tokens rendered server-side to prevent FOUC --}}
+        <style id="laraowl-theme">{!! $themeCss ?? '' !!}</style>
+
+        {{-- Base canvas fallback before stylesheet loads --}}
         <style>
             html {
-                background-color: oklch(1 0 0);
+                background-color: var(--background, oklch(1 0 0));
             }
 
             html.dark {
-                background-color: oklch(0.145 0 0);
+                background-color: var(--background, oklch(0.145 0 0));
             }
         </style>
 
         <link rel="icon" type="image/png" href="/logo.png">
         <link rel="apple-touch-icon" href="/logo.png">
-
-
 
         @fonts
 
