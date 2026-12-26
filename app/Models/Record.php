@@ -8,8 +8,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Support\Facades\DB;
 
 class Record extends Model
 {
@@ -98,39 +96,28 @@ class Record extends Model
     /**
      * Get the prunable model query.
      *
-     * Set-based on purpose: a correlated `whereExists` against `projects`
-     * lets the database evaluate the retention cutoff per row, so this stays
-     * a single query regardless of project count instead of fetching every
-     * project into PHP and building one `orWhere` per project.
+     * Cutoffs are fixed when the query is built and paired with a project id,
+     * so every pass is a range scan on (project_id, created_at) and pruning
+     * stops once the backlog is gone. Comparing against the database clock
+     * scanned the whole table per pass and kept matching newly expired rows.
      */
     public function prunable(): Builder
     {
-        return static::query()->whereExists(function (QueryBuilder $query) {
-            $query->select(DB::raw(1))
-                ->from('projects')
-                ->whereColumn('projects.id', 'records.project_id')
-                ->where('projects.retention_days', '>', 0)
-                ->whereRaw($this->retentionCutoffSql(DB::connection()->getDriverName()));
-        });
-    }
+        $projects = Project::query()
+            ->where('retention_days', '>', 0)
+            ->get(['id', 'retention_days']);
 
-    /**
-     * SQL fragment comparing `records.created_at` against the per-project
-     * retention cutoff (`now() - projects.retention_days days`).
-     *
-     * The interval arithmetic isn't portable across drivers, so it's
-     * expressed explicitly per driver: MySQL/MariaDB (production) via
-     * `DATE_SUB`; PostgreSQL via multiplying an `INTERVAL` by the
-     * `retention_days` column; SQLite (tests) via the `datetime()` modifier
-     * built through string concatenation.
-     */
-    private function retentionCutoffSql(string $driver): string
-    {
-        return match ($driver) {
-            'mysql', 'mariadb' => 'records.created_at < DATE_SUB(NOW(), INTERVAL projects.retention_days DAY)',
-            'pgsql' => "records.created_at < NOW() - (INTERVAL '1 day' * projects.retention_days)",
-            'sqlite' => "records.created_at < datetime('now', '-' || projects.retention_days || ' days')",
-            default => throw new \RuntimeException("Unsupported database driver for retention pruning: {$driver}"),
-        };
+        if ($projects->isEmpty()) {
+            return static::query()->whereRaw('1 = 0');
+        }
+
+        return static::query()->where(function (Builder $query) use ($projects) {
+            foreach ($projects as $project) {
+                $query->orWhere(function (Builder $builder) use ($project) {
+                    $builder->where('project_id', $project->id)
+                        ->where('created_at', '<', now()->subDays($project->retention_days));
+                });
+            }
+        });
     }
 }

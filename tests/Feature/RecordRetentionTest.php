@@ -2,6 +2,13 @@
 
 use App\Models\Project;
 use App\Models\Record;
+use Illuminate\Database\Events\ModelsPruned;
+use Illuminate\Database\Query\Grammars\MariaDbGrammar;
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
+use Illuminate\Support\Facades\Event;
 
 test('records past the retention window are pruned', function () {
     $project = Project::factory()->create(['retention_days' => 7]);
@@ -55,34 +62,79 @@ test('retention windows are scoped per project', function () {
         ->and(Record::find($keptByLongWindow->id))->not->toBeNull();
 });
 
-/**
- * Reflect into the private per-driver SQL fragment directly, since the test
- * suite only opens a real connection to SQLite — this exercises the
- * MySQL/MariaDB and PostgreSQL branches even where they cannot be run.
- */
-function retentionCutoffSqlFor(string $driver): string
-{
-    $method = new ReflectionMethod(Record::class, 'retentionCutoffSql');
-    $method->setAccessible(true);
+test('the prune query compares against fixed cutoffs on every driver', function (string $grammar) {
+    $this->freezeSecond();
 
-    return $method->invoke(new Record, $driver);
-}
+    $short = Project::factory()->create(['retention_days' => 1]);
+    $long = Project::factory()->create(['retention_days' => 30]);
+    Project::factory()->create(['retention_days' => 0]);
 
-test('the retention cutoff uses DATE_SUB on mysql and mariadb', function (string $driver) {
-    expect(retentionCutoffSqlFor($driver))
-        ->toBe('records.created_at < DATE_SUB(NOW(), INTERVAL projects.retention_days DAY)');
-})->with(['mysql', 'mariadb']);
+    $query = (new Record)->prunable()->toBase();
+    $connection = $query->getConnection();
+    $sql = str_replace(['`', '"', '[', ']'], '', (new $grammar($connection))->compileSelect($query));
 
-test('the retention cutoff multiplies an interval by retention_days on postgres', function () {
-    expect(retentionCutoffSqlFor('pgsql'))
-        ->toBe("records.created_at < NOW() - (INTERVAL '1 day' * projects.retention_days)");
+    expect($sql)
+        ->toBe('select * from records where ((project_id = ? and created_at < ?) or (project_id = ? and created_at < ?))')
+        ->and(array_map(strval(...), $query->getBindings()))
+        ->toBe([
+            (string) $short->id, (string) now()->subDays(1),
+            (string) $long->id, (string) now()->subDays(30),
+        ]);
+})->with([
+    'mysql' => MySqlGrammar::class,
+    'mariadb' => MariaDbGrammar::class,
+    'pgsql' => PostgresGrammar::class,
+    'sqlite' => SQLiteGrammar::class,
+    'sqlsrv' => SqlServerGrammar::class,
+]);
+
+test('the retention cutoff follows the application clock', function () {
+    $this->travelTo(now()->addYear()->startOfSecond());
+
+    $project = Project::factory()->create(['retention_days' => 7]);
+
+    $expired = Record::factory()->create([
+        'project_id' => $project->id,
+        'created_at' => now()->subDays(7)->subSecond(),
+    ]);
+
+    $atCutoff = Record::factory()->create([
+        'project_id' => $project->id,
+        'created_at' => now()->subDays(7),
+    ]);
+
+    $this->artisan('model:prune', ['--model' => [Record::class]])->assertExitCode(0);
+
+    $this->assertModelMissing($expired);
+    $this->assertModelExists($atCutoff);
 });
 
-test('the retention cutoff builds a datetime modifier on sqlite', function () {
-    expect(retentionCutoffSqlFor('sqlite'))
-        ->toBe("records.created_at < datetime('now', '-' || projects.retention_days || ' days')");
+test('pruning finishes while records keep expiring', function () {
+    $this->travelTo(now()->startOfSecond());
+
+    $project = Project::factory()->create(['retention_days' => 7]);
+
+    $expired = Record::factory()->count(3)->create([
+        'project_id' => $project->id,
+        'created_at' => now()->subDays(8),
+    ]);
+
+    $expiresDuringRun = Record::factory()->create([
+        'project_id' => $project->id,
+        'created_at' => now()->subDays(7)->addMinute(),
+    ]);
+
+    Event::listen(ModelsPruned::class, fn () => $this->travel(1)->hours());
+
+    expect((new Record)->pruneAll(2))->toBe(3);
+
+    $expired->each(fn (Record $record) => $this->assertModelMissing($record));
+    $this->assertModelExists($expiresDuringRun);
 });
 
-test('an unsupported driver is rejected instead of silently reusing another driver\'s syntax', function () {
-    retentionCutoffSqlFor('sqlsrv');
-})->throws(RuntimeException::class, 'Unsupported database driver for retention pruning: sqlsrv');
+test('pruning does nothing when every project keeps its records', function () {
+    $project = Project::factory()->create(['retention_days' => 0]);
+    Record::factory()->create(['project_id' => $project->id, 'created_at' => now()->subYears(2)]);
+
+    expect((new Record)->pruneAll())->toBe(0);
+});
