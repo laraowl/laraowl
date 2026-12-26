@@ -7,11 +7,11 @@
 </p>
 
 <p align="center">
-  <a href="https://laraowl.mintlify.site"><img src="https://img.shields.io/badge/Docs-laraowl-F59E0B?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Documentation"></a>
+  <a href="https://docs.laraowl.com"><img src="https://img.shields.io/badge/Docs-laraowl-F59E0B?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Documentation"></a>
 </p>
 
 <p align="center">
-  <a href="https://laraowl.mintlify.site"><b>Documentation</b></a> •
+  <a href="https://docs.laraowl.com"><b>Documentation</b></a> •
   <a href="#features">Features</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#client-integration">Client Integration</a> •
@@ -54,6 +54,14 @@ Drop in a single Composer package on any Laravel app, point it at your LaraOwl s
 | **Mail & Notifications** | Outbound mail tracking, notification channel analytics |
 | **Outgoing Requests** | HTTP client calls to external APIs — host, status, latency |
 | **Logs** | Centralized application log aggregation with search |
+
+### Issues and Insights
+
+- **Platform → Issues** links exceptions to the matching request, trace events and 14 days of occurrences. Expand application frames, copy a Markdown report or discuss the issue in Activity. When resolving an issue, optionally select a fix version.
+- **Platform → Insights** groups releases by service and environment. Compare two versions or two time windows, then check Regressions for recurring issues and performance changes.
+- Enable a performance anomaly alert to receive release warnings. Both releases need at least 20 requests. The latest version must have at least three 5xx errors and an increase of two percentage points, or a P95 increase of at least 30% and 50 ms.
+
+Run `php artisan migrate` when upgrading. Releases are populated as new events arrive. Older records may have no version or source data.
 
 ### Real-Time Dashboard
 
@@ -152,7 +160,7 @@ Set custom performance budgets per project:
 
 # Quick Start
 
-> For the full guide — installation, configuration, and troubleshooting — see the **[LaraOwl Documentation](https://laraowl.mintlify.site)**.
+> For the full guide — installation, configuration, and troubleshooting — see the **[LaraOwl Documentation](https://docs.laraowl.com)**.
 
 ## Server Installation
 
@@ -265,6 +273,8 @@ php artisan schedule:work
 ---
 
 ## Client Integration
+
+Use the [PHP client](https://github.com/laraowl/client) with Composer, the [Laravel Go module](https://github.com/laraowl/laraowl-go) or the [Laravel Rust crate](https://github.com/laraowl/laraowl-rust). Each service uses its own SDK settings for source capture, request fields and headers. Give each service a stable `LARAOWL_SERVICE_NAME`. Set `LARAOWL_RELEASE` at deploy time if the build does not include version metadata.
 
 ### 1. Install the Client Package
 
