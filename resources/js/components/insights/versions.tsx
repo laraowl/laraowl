@@ -44,6 +44,13 @@ type Release = {
     errors: number;
     rate: number | null;
     p95: number | null;
+    p50: number | null;
+    p99: number | null;
+    timed: number;
+    queries: number | null;
+    queries_samples: number;
+    peak_memory_usage: number | null;
+    peak_memory_usage_samples: number;
     issues: number;
     comparison: Comparison | null;
 };
@@ -578,10 +585,25 @@ function Compare({
                     ['Requests', a.requests, b.requests, '', true],
                     ['Server errors', a.errors, b.errors],
                     ['5xx rate', a.rate, b.rate, '%'],
+                    ['P50 latency', a.p50, b.p50, ' ms'],
                     ['P95 latency', a.p95, b.p95, ' ms'],
+                    ['P99 latency', a.p99, b.p99, ' ms'],
+                    ['Queries / request', a.queries, b.queries],
+                    [
+                        'Mean peak memory',
+                        a.peak_memory_usage,
+                        b.peak_memory_usage,
+                        ' MiB',
+                    ],
                     ['New issues', a.issues, b.issues],
                 ]}
             />
+            <p className="mt-2 text-xs text-muted-foreground">
+                Samples (baseline → target) · Latency {a.timed} → {b.timed} ·
+                Queries {a.queries_samples} → {b.queries_samples} · Memory{' '}
+                {a.peak_memory_usage_samples} → {b.peak_memory_usage_samples}.
+                Missing measurements are excluded.
+            </p>
         </>
     );
 }

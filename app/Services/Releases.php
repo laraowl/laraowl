@@ -44,6 +44,14 @@ final class Releases
                 continue;
             }
             $groups[$id]['requests']++;
+            foreach (['queries', 'peak_memory_usage'] as $key) {
+                $value = $r[$key] ?? null;
+                if (is_numeric($value) && $value >= 0 && $value <= 1e15) {
+                    $groups[$id]['metrics'][$key] ??= [0, 0];
+                    $groups[$id]['metrics'][$key][0] += (float) $value;
+                    $groups[$id]['metrics'][$key][1]++;
+                }
+            }
             $status = $r['status_code'] ?? null;
             if (is_numeric($status) && $status >= 500 && $status < 600) {
                 $groups[$id]['errors']++;
@@ -84,17 +92,32 @@ final class Releases
                     break;
                 }
             }
+            $metrics = json_decode($row->resource_totals ?? '{}', true);
+            foreach ($group['metrics'] ?? [] as $key => [$sum, $samples]) {
+                $metrics[$key] = [($metrics[$key][0] ?? 0) + $sum, ($metrics[$key][1] ?? 0) + $samples];
+            }
             $row->requests += $group['requests'];
             $row->errors += $group['errors'];
             $row->p95_ms = $p95;
             self::query($project)->where('id', $row->id)->update([
                 'requests' => $row->requests, 'errors' => $row->errors, 'p95_ms' => $p95,
+                'resource_totals' => json_encode($metrics, JSON_THROW_ON_ERROR),
                 'latencies' => json_encode($times, JSON_THROW_ON_ERROR), 'updated_at' => $now,
             ]);
             if ($group['requests'] && $row->requests >= 20) {
                 self::alert($project, $row);
             }
         }
+    }
+
+    /** This is first observation, not a claim about the exact deployment time. */
+    public static function markers(Project $project, ?\DateTimeInterface $start = null, ?\DateTimeInterface $end = null): array
+    {
+        return self::query($project)
+            ->when($start && $end, fn ($q) => $q->whereBetween('created_at', [$start, $end]))
+            ->latest('created_at')->limit(50)->get(['created_at', 'name', 'service'])
+            ->map(fn ($r) => ['at' => \Carbon\Carbon::parse($r->created_at)->timestamp,
+                'label' => ($r->service ? $r->service.' · ' : '').$r->name])->all();
     }
 
     private static function query(Project $project)
@@ -128,6 +151,24 @@ final class Releases
             'latency_change' => $change === null ? null : round($change, 1), 'ready' => $ready, 'signals' => $signals];
     }
 
+    public static function dashboardComparison(Project $project, $start, $end): ?array
+    {
+        $scope = self::query($project)->where('requests', '>', 0);
+        $row = (clone $scope)->whereBetween('updated_at', [$start, $end])->latest('id')->first();
+        if (! $row || $row->requests < 20) {
+            return null;
+        }
+        $base = $scope->where('scope', $row->scope)->where('id', '<', $row->id)
+            ->where('updated_at', '<=', $end)->latest('id')->first();
+        $comparison = self::compare($row, $base);
+        if (empty($comparison['ready'])) {
+            return null;
+        }
+
+        return ['scope' => $row->scope, 'release' => $row->identity,
+            'base' => $comparison['base_id'], 'signals' => $comparison['signals']];
+    }
+
     private static function alert(Project $project, object $row): void
     {
         $scope = self::query($project)->where('scope', $row->scope)->where('requests', '>', 0);
@@ -159,6 +200,31 @@ final class Releases
         }
     }
 
+    private static function measurements(object $row): array
+    {
+        $times = json_decode($row->latencies ?? '[]', true);
+        ksort($times, SORT_NUMERIC);
+        $samples = array_sum($times);
+        $metrics = json_decode($row->resource_totals ?? '{}', true);
+        $result = ['timed' => $samples, 'p50' => null, 'p99' => null];
+        $seen = 0;
+        foreach ($times as $bin => $count) {
+            $seen += $count;
+            foreach ([50, 99] as $percent) {
+                if ($seen * 100 >= $samples * $percent) {
+                    $result['p'.$percent] ??= $bin / 1000;
+                }
+            }
+        }
+        foreach (['queries' => 1, 'peak_memory_usage' => 1048576] as $key => $scale) {
+            [$sum, $count] = $metrics[$key] ?? [0, 0];
+            $result[$key.'_samples'] = $count;
+            $result[$key] = $count ? round($sum / $count / $scale, 2) : null;
+        }
+
+        return $result;
+    }
+
     public static function report(Project $project, ?string $scope): array
     {
         $scopes = self::query($project)->select('scope', 'service', 'environment')->selectRaw('max(id) as recent')
@@ -171,7 +237,7 @@ final class Releases
         $items = [];
         foreach ($rows->reverse() as $row) {
             $rate = self::rate($row);
-            $items[] = ['identity' => $row->identity, 'name' => $row->name, 'branch' => $row->branch, 'repository' => $row->repository,
+            $items[] = self::measurements($row) + ['identity' => $row->identity, 'name' => $row->name, 'branch' => $row->branch, 'repository' => $row->repository,
                 'commit_sha' => $row->commit_sha, 'first_seen' => $row->created_at, 'last_seen' => $row->updated_at,
                 'requests' => $row->requests, 'errors' => $row->errors, 'rate' => $rate === null ? null : round($rate, 2),
                 'p95' => $row->p95_ms, 'issues' => $issues[$row->identity] ?? 0,
@@ -191,6 +257,6 @@ final class Releases
         $last = $known->get($issue->last_release);
 
         return ['history' => array_map(fn ($key) => $known->get($key), $ids),
-            'options' => $last ? self::query($project)->where('scope',$last->scope)->latest('id')->limit(50)->get(['identity', 'name', 'commit_sha']) : []];
+            'options' => $last ? self::query($project)->where('scope', $last->scope)->latest('id')->limit(50)->get(['identity', 'name', 'commit_sha']) : []];
     }
 }
