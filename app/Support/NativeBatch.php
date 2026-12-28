@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\SecuritySignals;
 use Illuminate\Validation\ValidationException;
 
 final class NativeBatch
@@ -33,6 +34,9 @@ final class NativeBatch
                 }
                 // Laravel may convert a legitimate empty exception message to null.
                 $records[$index]['message'] ??= '';
+            }
+            if ($type === 'security-event') {
+                $records[$index] = SecuritySignals::event($record);
             }
             if ($type === 'heartbeat') {
                 self::heartbeat($record, "records.$index");

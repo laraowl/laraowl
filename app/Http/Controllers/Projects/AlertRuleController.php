@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Services\AlertCenter;
 use App\Services\MemberMail;
+use App\Services\SecurityPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -16,6 +17,7 @@ use Illuminate\Validation\ValidationException;
 class AlertRuleController extends Controller
 {
     public const EVENTS = [
+        'security' => 'Security incident',
         'new_exception' => 'New exception', 'high_latency' => 'High latency',
         'error_spike' => 'Error spike', 'performance_anomaly' => 'Performance anomaly',
         'uptime_down' => 'Site outage', 'heartbeat_failed' => 'Missed heartbeat',
@@ -68,7 +70,7 @@ class AlertRuleController extends Controller
         if ($request->routeIs('alerts.preview')) {
             $sample = $request->validate(['sample.users' => 'required|integer|min:0', 'sample.count' => 'required|integer|min:0',
                 'sample.priority' => 'required|in:low,medium,high,critical', 'sample.environment' => 'nullable|string|max:64'])['sample'];
-            $issue = in_array($data['event_type'], ['new_exception', 'high_latency'], true);
+            $issue = in_array($data['event_type'], ['new_exception', 'high_latency', 'security'], true);
             $spike = $data['event_type'] === 'error_spike';
             $count = $spike ? ($settings['spike_threshold'] ?? 50) : ($issue ? ($settings['occurrence_threshold'] ?? 1) : 1);
             $match = $sample['count'] >= $count && AlertCenter::matches($settings, $sample['environment'] ?? null,
@@ -83,7 +85,12 @@ class AlertRuleController extends Controller
                 $channels[] = $mail->ready() ? "Email ($n subscribers)" : 'Email unavailable';
             }
 
-            return response()->json(['matches' => $match, 'paused' => ! ($data['is_enabled'] ?? true) ? 'Rule disabled' : AlertCenter::paused($project->id), 'channels' => $channels]);
+            $paused = ! ($data['is_enabled'] ?? true) ? 'Rule disabled' : AlertCenter::paused($project->id);
+            if ($data['event_type'] === 'security' && ! SecurityPolicy::notifies($project)) {
+                $paused = 'Security notifications paused';
+            }
+
+            return response()->json(['matches' => $match, 'paused' => $paused, 'channels' => $channels]);
         }
         DB::transaction(function () use ($rule, $project, $data, $settings, $ids) {
             $model = $rule ?? $project->alertRules()->make(['event_type' => $data['event_type']]);

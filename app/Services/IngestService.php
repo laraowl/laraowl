@@ -73,11 +73,12 @@ class IngestService
             };
             // Keep all chunks in the same minute even when a batch crosses a boundary.
             $seenAt = now();
+            $findings = $this->securityService->prepare($project, $records, false);
             Releases::ingest($project, $records);
             $exceptions = 0;
             $failedJobs = [];
 
-            foreach ($records as $data) {
+            foreach ($records as $index => $data) {
                 $type = $data['t'] ?? null;
                 if (! $type) {
                     continue;
@@ -118,7 +119,7 @@ class IngestService
                     $failedJobs[$key][1]++;
                 }
                 $threshold = $this->exceededThreshold($project, $type, $data);
-                $finding = $type === 'request' ? $this->securityService->inspectRequest($project, $data) : null;
+                $finding = $findings[$index] ?? null;
 
                 // Keep insertion order and obtain IDs for records with side effects.
                 if (! $threshold && $finding === null && ! in_array($type, ['exception', 'security-audit', 'heartbeat'], true)) {
@@ -166,7 +167,7 @@ class IngestService
                     }
                 }
 
-                if ($threshold) {
+                if ($threshold && $finding === null) {
                     $this->handleSlowPerformance($project, $record, $threshold);
                 }
             }

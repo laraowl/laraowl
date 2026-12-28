@@ -16,6 +16,7 @@ import {
     Radio,
     Send,
     Settings2,
+    ShieldAlert,
     Trash2,
     TriangleAlert,
     Workflow,
@@ -84,6 +85,7 @@ type Props = {
 };
 const icons: Record<string, typeof Bell> = {
     new_exception: Zap,
+    security: ShieldAlert,
     high_latency: Clock,
     error_spike: TriangleAlert,
     performance_anomaly: Activity,
@@ -278,7 +280,7 @@ function RuleEditor({
     const { settings, event_type: eventType, integration_ids: ids } = form.data;
     const set = (value: Partial<Settings>) =>
         form.setData('settings', { ...settings, ...value });
-    const issue = ['new_exception', 'high_latency'].includes(eventType);
+    const issue = ['new_exception', 'high_latency', 'security'].includes(eventType);
     const spike = eventType === 'error_spike';
     const scoped =
         issue ||
@@ -781,7 +783,7 @@ function Rules({ page }: { page: Props }) {
                                     {page.event_types?.[rule.event_type] ??
                                         rule.event_type}
                                     {s.occurrence_threshold > 1 &&
-                                    ['new_exception', 'high_latency'].includes(
+                                    ['new_exception', 'high_latency', 'security'].includes(
                                         rule.event_type,
                                     )
                                         ? ' · ' +
@@ -997,6 +999,7 @@ function Personal({ page }: { page: Props }) {
                             name: 'Issues',
                             keys: [
                                 'new_exception',
+                                'security',
                                 'regression',
                                 'deployment_error',
                                 'escalation',

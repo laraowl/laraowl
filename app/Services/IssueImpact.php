@@ -49,7 +49,9 @@ final class IssueImpact
                 $issue->$counter = $issue->$counter + 1;
             }
         }
-        if (! $issue->manual_priority) {
+        if (! $issue->manual_priority && $type === 'security') {
+            $issue->priority = $record->payload['_security_risk'] ?? 'medium';
+        } elseif (! $issue->manual_priority) {
             $issue->priority = match (true) {
                 $issue->users_count >= 50 || $issue->traces_count >= 100 => 'critical',
                 ($issue->priority === 'high' && $issue->episode_count > 1) || $issue->users_count >= 10 || $issue->traces_count >= 20 || $issue->episode_count >= 100 => 'high',
@@ -65,7 +67,7 @@ final class IssueImpact
         $issue->save();
         if ($issue->episode_count > 1) {
             AlertIncident::query()->where('issue_id', $issue->id)->whereNull('resolved_at')
-                ->whereIn('kind', ['high_latency', 'new_exception'])
+                ->whereIn('kind', ['high_latency', 'new_exception', 'security'])
                 ->update(['last_seen_at' => now(), 'hits' => $issue->episode_count, 'affected' => $issue->users_count]);
         }
         $record->update(['issue_id' => $issue->id]);

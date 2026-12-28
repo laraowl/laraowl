@@ -21,6 +21,7 @@ class MemberMail
     protected const OWNER_DEFAULT = false;
 
     public const TYPES = [
+        'security' => 'Security incident',
         'new_exception' => 'New exceptions',
         'regression' => 'Regressions',
         'escalation' => 'Ongoing issues',

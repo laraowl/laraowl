@@ -44,7 +44,10 @@ class Issue extends Model
         });
     }
 
+    protected $hidden = ['security_context'];
+
     protected $casts = [
+        'security_context' => 'array',
         'issue_number' => 'integer',
         'first_seen_at' => 'datetime',
         'last_seen_at' => 'datetime',

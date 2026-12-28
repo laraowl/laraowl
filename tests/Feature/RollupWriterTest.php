@@ -214,7 +214,7 @@ test('ordinary requests batch together and security findings stay on the correct
         }
     });
     $rows = array_fill(0, 200, ['t' => 'request', 'status_code' => 200, 'ip' => '192.0.2.3']);
-    $rows[100]['headers'] = ['user-agent' => 'nikto'];
+    $rows[100]['url'] = '/read?file=..%2Fsample';
     ingestRecords($project, $rows);
 
     $records = $project->records()->orderBy('id')->get();
@@ -222,6 +222,6 @@ test('ordinary requests batch together and security findings stay on the correct
         ->and($inserts)->toBe(3)
         ->and($records->whereNotNull('issue_id'))->toHaveCount(1)
         ->and($records[100]->issue_id)->not->toBeNull()
-        ->and($records[100]->payload['_security_score'])->toBe(40)
+        ->and($records[100]->payload['_security_score'])->toBe(50)
         ->and((int) rollupFor($project, 'request')->count)->toBe(200);
 });

@@ -46,6 +46,15 @@ class AlertService
         $this->sendIssue($issue, $rules, $title, $message, $fields, $url);
     }
 
+    public function notifySecurity(Issue $issue): void
+    {
+        $rules = $this->rulesMatchingIssue($issue->project, 'security', $issue);
+        if ($rules->isNotEmpty()) {
+            $this->sendIssue($issue, $rules, 'Security · '.$issue->title, $issue->message,
+                ['Priority' => strtoupper($issue->priority)], $issue->url());
+        }
+    }
+
     public function failedJob(Project $project, Record $record, int $count = 1): void
     {
         $first = true;
@@ -270,7 +279,7 @@ class AlertService
             $key = ['issue_id' => $issue->id, 'rule_id' => $rule->id];
             $active = IssueAlert::query()->where($key)->exists();
             $label = $issue->regressions && ! $active ? 'Regression · '.$issue->title : $title;
-            if (! $this->dispatchAlert($rule, $label, $message, $fields, $url, "issue:{$issue->id}:{$issue->regressions}", category: $issue->regressions && ! $active ? 'regression' : null, issueId: $issue->id)) {
+            if (! $this->dispatchAlert($rule, $label, $message, $fields, $url, "issue:{$issue->id}:{$issue->regressions}", correlate: $issue, category: $issue->regressions && ! $active ? 'regression' : null, issueId: $issue->id)) {
                 continue;
             }
             $delay = min(10080, max(0, (int) ($rule->settings['escalate_after'] ?? 15)));
@@ -324,7 +333,7 @@ class AlertService
                         return;
                     }
                     $due->update(['escalate_at' => null, 'escalated_at' => now()]);
-                    if (! $issue->manual_priority && $issue->priority !== 'critical') {
+                    if ($issue->type !== 'security' && ! $issue->manual_priority && $issue->priority !== 'critical') {
                         $issue->update(['priority' => 'high']);
                     }
                     if (! IssueAlert::query()->where('issue_id', $issue->id)->where('id', '!=', $row->id)
@@ -350,8 +359,11 @@ class AlertService
     /**
      * Dispatch alert to all integrations of a rule.
      */
-    public function dispatchAlert(AlertRule $rule, string $title, string $message, array $fields = [], ?string $url = null, ?string $identity = null, bool $transition = false, ?string $category = null, ?int $issueId = null, ?string $subject = null, ?int $flow = null, ?int $observations = null): bool
+    public function dispatchAlert(AlertRule $rule, string $title, string $message, array $fields = [], ?string $url = null, ?string $identity = null, bool $transition = false, ?string $category = null, ?int $issueId = null, ?string $subject = null, ?int $flow = null, ?int $observations = null, ?Issue $correlate = null): bool
     {
+        if ($rule->event_type === 'security' && ! SecurityPolicy::notifies($rule->project)) {
+            return false;
+        }
         $settings = $rule->settings ?? [];
         $closing = in_array($category, ['resolved', 'recovered'], true);
         $subject ??= $issueId ? 'issue:'.$issueId : 'default';
@@ -377,6 +389,9 @@ class AlertService
         if (! $transition && $cooldown > 0 && ! $gate('rule:'.$rule->id, $cooldown)) {
             return false;
         }
+        if ($correlate && ! $transition && $category === null && $this->groupRelated($rule, $correlate, $incident->id)) {
+            return false;
+        }
         $deliver = static fn (string $target): bool => $gate('destination:'.$target, 60);
         if ($gate('sent', 60)) {
             $row->increment('notifications');
@@ -400,6 +415,43 @@ class AlertService
         }
 
         return true;
+    }
+
+    // Group notifications only. Each fingerprint retains its own history.
+    private function groupRelated(AlertRule $rule, Issue $issue, int $incident): bool
+    {
+        if ($rule->event_type !== 'new_exception' || $issue->type !== 'exception' || ! $issue->root_key
+            || $issue->regressions || $issue->priority === 'critical' || ! trim((string) $issue->message)
+            || (! ($rule->settings['inbox_enabled'] ?? true) && ! ($rule->settings['email_enabled'] ?? true) && $rule->integrations->isEmpty())) {
+            return false;
+        }
+        $key = 'related:'.hash('sha256', json_encode([$issue->project_id, $rule->id, $issue->root_key,
+            $issue->last_release, $issue->priority, $issue->title, $issue->message], JSON_THROW_ON_ERROR));
+
+        return DB::transaction(function () use ($key, $rule, $issue, $incident) {
+            $gates = DB::table('alert_gates');
+            $owner = ['owner_issue_id' => $issue->id, 'until_at' => now()->addMinute()];
+            if ((clone $gates)->insertOrIgnore(['gate' => $key, 'rule_id' => $rule->id] + $owner)) {
+                return false;
+            }
+            $gate = $gates->where('gate', $key)->lockForUpdate()->first();
+            if (! $gate) {
+                return false;
+            }
+            $primary = Issue::query()->where('project_id', $issue->project_id)->where('status', 'open')
+                ->whereKey($gate->owner_issue_id)->first();
+            if (! $primary || now()->gte($gate->until_at)) {
+                $gates->update($owner);
+
+                return false;
+            }
+            if ($primary->id === $issue->id) {
+                return false;
+            }
+            AlertCenter::log($issue->project_id, $incident, 'Grouped', 'Issue #'.$issue->issue_number.' linked to #'.$primary->issue_number);
+
+            return true;
+        });
     }
 
     private function publishNotice(AlertRule $rule, string $title, string $message, ?int $issueId, ?int $flow, int $incident): void
