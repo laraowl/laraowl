@@ -23,6 +23,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: vendor/bin/pest
         env:
+          OWL_BENCH: '1'
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
           LARAOWL_UPDATE_CHECK: 'false'
 

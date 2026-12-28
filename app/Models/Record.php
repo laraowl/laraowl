@@ -61,7 +61,7 @@ class Record extends Model
     public function scopeForPeriod($query, ?string $period, ?string $from = null, ?string $to = null)
     {
         if ($period === 'custom' && $from && $to) {
-            return $query->whereBetween('created_at', [$from, $to]);
+            return $query->whereBetween('created_at', [$from, strlen($to) === 10 ? $to.' 23:59:59.999999' : $to]);
         }
 
         // Floored to the minute so a raw count and the minute-bucketed rollups

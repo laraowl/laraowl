@@ -39,7 +39,7 @@ class RecordGroupRollup extends Model
     public function scopeForPeriod(Builder $query, ?string $period, ?string $from = null, ?string $to = null): Builder
     {
         if ($period === 'custom' && $from && $to) {
-            return $query->whereBetween('bucket', [$from, $to]);
+            return $query->whereBetween('bucket', [$from, strlen($to) === 10 ? $to.' 23:59:59.999999' : $to]);
         }
 
         return $query->where('bucket', '>=', Record::periodStartsAt($period)->startOfHour());

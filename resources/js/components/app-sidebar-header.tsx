@@ -41,13 +41,24 @@ export function AppSidebarHeader({
                 <Breadcrumbs breadcrumbs={breadcrumbs} />
             </div>
             <div className="flex shrink-0 items-center gap-1.5 md:gap-3">
-                {component !== 'dashboard/insights' &&
-                    component !== 'projects/settings/index' &&
+                {base &&
+                    !component.startsWith('cloud/') &&
+                    component !== 'dashboard/insights' &&
+                    ![
+                        'projects/issues/index',
+                        'projects/issues/show',
+                        'projects/records/show',
+                        'projects/settings/index',
+                    ].includes(component) &&
                     component !== 'projects/flows/show' &&
                     !(
                         component === 'dashboard/explore' &&
                         props.mode === 'inbox'
-                    ) && <TimeFilter />}
+                    ) && (
+                        <TimeFilter
+                            key={[props.period, props.from, props.to].join(':')}
+                        />
+                    )}
                 {base && (
                     <GlobalSearch
                         key={'search' + base}

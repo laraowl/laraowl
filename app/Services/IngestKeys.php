@@ -32,6 +32,14 @@ final class IngestKeys
         return $project && hash_equals($project->api_token, $token) ? $project : null;
     }
 
+    public static function hasActive(Project $project): bool
+    {
+        return $project->legacy_token_revoked_at === null || DB::table('project_ingest_keys')
+            ->where('project_id', $project->id)->whereNull('revoked_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->exists();
+    }
+
     public static function listing(Project $project): array
     {
         return DB::table('project_ingest_keys')

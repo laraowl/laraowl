@@ -1,57 +1,75 @@
-import { router } from '@inertiajs/react';
-import { useEffect, useRef } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { useEffect } from 'react';
 
 export function useLiveReload(
     projectId: number | string | undefined,
     intervalMs = 5000,
 ): void {
-    const lastReloadAt = useRef(0);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+    const { props, component } = usePage();
+    const historical =
+        component !== 'projects/issues/index' && props.period === 'custom';
     useEffect(() => {
-        if (!projectId || !window.Echo) {
+        if (!projectId || !window.Echo || historical) {
             return;
         }
 
-        const reload = () => {
-            lastReloadAt.current = Date.now();
-            router.reload({ preserveScroll: true, preserveState: true } as any);
-        };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let last = 0,
+            pending = false,
+            busy = false,
+            disposed = false;
+        const flush = () => {
+            if (!pending || disposed || document.hidden || busy || timer) {
+                return;
+            }
 
-        const schedule = () => {
-            const elapsed = Date.now() - lastReloadAt.current;
+            const remaining = last + intervalMs - Date.now();
 
-            if (elapsed >= intervalMs) {
-                if (timer.current) {
-                    clearTimeout(timer.current);
-                    timer.current = null;
-                }
-
-                reload();
+            if (remaining > 0) {
+                timer = setTimeout(() => {
+                    timer = undefined;
+                    flush();
+                }, remaining);
 
                 return;
             }
 
-            if (!timer.current) {
-                timer.current = setTimeout(() => {
-                    timer.current = null;
-                    reload();
-                }, intervalMs - elapsed);
-            }
+            pending = false;
+            busy = true;
+            last = Date.now();
+            router.reload({
+                except: [
+                    'auth',
+                    'currentTeam',
+                    'teams',
+                    'projects',
+                    'breadcrumbs',
+                    'sidebarOpen',
+                    'team_members',
+                    'filters',
+                ],
+                onFinish: () => {
+                    busy = false;
+                    flush();
+                },
+            });
         };
-
-        const channel = window.Echo.private(`project.${projectId}`).listen(
-            '.ProjectDataIngested',
-            schedule,
-        );
+        const schedule = () => {
+            pending = true;
+            flush();
+        };
+        const channel = window.Echo.private('project.' + projectId);
+        channel.listen('.ProjectDataIngested', schedule);
+        const connection = window.Echo.connector?.pusher?.connection;
+        connection?.bind('connected', schedule);
+        document.addEventListener('visibilitychange', flush);
 
         return () => {
-            if (timer.current) {
-                clearTimeout(timer.current);
-                timer.current = null;
-            }
-
-            channel.stopListening('.ProjectDataIngested');
+            disposed = true;
+            clearTimeout(timer);
+            document.removeEventListener('visibilitychange', flush);
+            connection?.unbind('connected', schedule);
+            channel.stopListening('.ProjectDataIngested', schedule);
         };
-    }, [projectId, intervalMs]);
+    }, [projectId, intervalMs, historical, component]);
 }

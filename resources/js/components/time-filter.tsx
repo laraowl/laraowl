@@ -50,8 +50,9 @@ export function TimeFilter() {
         });
     };
 
+    const tooLong = Date.parse(toDate) - Date.parse(fromDate) > 365 * 86400000;
     const handleCustomSubmit = () => {
-        if (!fromDate || !toDate || fromDate > toDate) {
+        if (!fromDate || !toDate || fromDate > toDate || tooLong) {
             return;
         }
 
@@ -176,10 +177,19 @@ export function TimeFilter() {
                         </div>
                         <Button
                             className="h-9 w-full bg-primary text-[10px] font-black tracking-widest text-primary-foreground uppercase transition-all hover:bg-primary/90 sm:h-10 sm:text-[11px]"
-                            disabled={!fromDate || !toDate || fromDate > toDate}
+                            disabled={
+                                !fromDate ||
+                                !toDate ||
+                                fromDate > toDate ||
+                                tooLong
+                            }
                             onClick={handleCustomSubmit}
                         >
-                            Apply Filter
+                            {tooLong
+                                ? 'Select up to 366 days'
+                                : fromDate > toDate && toDate
+                                  ? 'Check date order'
+                                  : 'Apply Filter'}
                         </Button>
                     </div>
                 </PopoverContent>

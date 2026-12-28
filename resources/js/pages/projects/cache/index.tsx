@@ -1,6 +1,7 @@
 ﻿import { Head, usePage } from '@inertiajs/react';
 import { Database, Layers, FileCode } from 'lucide-react';
-import { BarChart, Bar, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
 import { EmptyState } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { Card, CardContent } from '@/components/ui/card';
@@ -31,10 +32,6 @@ export default function CacheIndex({
     useLiveReload(currentProject?.id);
 
     const data = keys.data || [];
-    const totalWrites = data.reduce(
-        (acc: any, k: any) => acc + Number(k.writes),
-        0,
-    );
 
     return (
         <>
@@ -47,7 +44,7 @@ export default function CacheIndex({
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <Card className="overflow-hidden border-border bg-card shadow-2xl">
                         <CardContent className="p-6">
-                            <div className="mb-6 flex items-start justify-between">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                 <div>
                                     <div className="mb-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
                                         Events (Current View)
@@ -56,177 +53,37 @@ export default function CacheIndex({
                                         {formatCompactNumber(overview.total)}
                                     </div>
                                 </div>
-                                <div className="flex gap-4 text-[10px] font-bold tracking-tighter uppercase">
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-red-500"></span>{' '}
-                                        Miss{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(
-                                                overview.misses,
-                                            )}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-blue-500"></span>{' '}
-                                        Hit{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(overview.hits)}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-orange-500"></span>{' '}
-                                        Write{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(totalWrites)}
-                                        </span>
-                                    </div>
-                                </div>
                             </div>
-                            <div className="h-[120px] w-full">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart data={timeSeries}>
-                                        <XAxis dataKey="minute" hide />
-                                        <Tooltip
-                                            content={({ active, payload }) => {
-                                                if (
-                                                    active &&
-                                                    payload &&
-                                                    payload.length
-                                                ) {
-                                                    return (
-                                                        <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                            <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                {
-                                                                    payload[0]
-                                                                        .payload
-                                                                        .minute
-                                                                }
-                                                            </div>
-                                                            <div className="grid gap-1">
-                                                                {payload.map(
-                                                                    (
-                                                                        entry: any,
-                                                                        index: number,
-                                                                    ) => (
-                                                                        <div
-                                                                            key={
-                                                                                index
-                                                                            }
-                                                                            className="flex items-center gap-2"
-                                                                        >
-                                                                            <div
-                                                                                className="h-2 w-2 rounded-full"
-                                                                                style={{
-                                                                                    backgroundColor:
-                                                                                        entry.color,
-                                                                                }}
-                                                                            />
-                                                                            <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                                {
-                                                                                    entry.name
-                                                                                }
-
-                                                                                :
-                                                                            </span>
-                                                                            <span className="text-[10px] font-bold text-foreground">
-                                                                                {formatCompactNumber(
-                                                                                    entry.value,
-                                                                                )}
-                                                                            </span>
-                                                                        </div>
-                                                                    ),
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return null;
-                                            }}
-                                        />
-                                        <Bar
-                                            dataKey="hits"
-                                            name="Hits"
-                                            stackId="a"
-                                            fill="rgba(59, 130, 246, 0.5)"
-                                            radius={[0, 0, 0, 0]}
-                                        />
-                                        <Bar
-                                            dataKey="misses"
-                                            name="Misses"
-                                            stackId="a"
-                                            fill="rgba(239, 68, 68, 0.5)"
-                                            radius={[0, 0, 0, 0]}
-                                        />
-                                        <Bar
-                                            dataKey="writes"
-                                            name="Writes"
-                                            stackId="a"
-                                            fill="rgba(249, 115, 22, 0.5)"
-                                            radius={[2, 2, 0, 0]}
-                                        />
-                                    </BarChart>
-                                </ResponsiveContainer>
+                            <div className="h-[190px] w-full">
+                                <ActivityChart
+                                    metric="cache"
+                                    rows={timeSeries}
+                                    title="No cache activity"
+                                    current={overview.total}
+                                />
                             </div>
                         </CardContent>
                     </Card>
 
                     <Card className="overflow-hidden border-border bg-card shadow-2xl">
                         <CardContent className="p-6">
-                            <div className="mb-6 flex items-start justify-between">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                 <div>
+                                    <div className="mb-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+                                        Hit rate
+                                    </div>
                                     <div className="text-3xl font-bold text-foreground">
                                         {overview.hit_rate}%
                                     </div>
                                 </div>
                             </div>
-                            <div className="h-[120px] w-full">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart data={timeSeries}>
-                                        <XAxis dataKey="minute" hide />
-                                        <Tooltip
-                                            content={({ active, payload }) => {
-                                                if (
-                                                    active &&
-                                                    payload &&
-                                                    payload.length
-                                                ) {
-                                                    return (
-                                                        <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                            <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                {
-                                                                    payload[0]
-                                                                        .payload
-                                                                        .minute
-                                                                }
-                                                            </div>
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="h-2 w-2 rounded-full bg-orange-500" />
-                                                                <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                    Writes:
-                                                                </span>
-                                                                <span className="text-[10px] font-bold text-foreground">
-                                                                    {formatCompactNumber(
-                                                                        payload[0]
-                                                                            .value,
-                                                                    )}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return null;
-                                            }}
-                                        />
-                                        <Bar
-                                            dataKey="writes"
-                                            name="Writes"
-                                            fill="#f97316"
-                                            radius={[2, 2, 0, 0]}
-                                        />
-                                    </BarChart>
-                                </ResponsiveContainer>
+                            <div className="h-[166px] w-full">
+                                <ActivityChart
+                                    metric="rate"
+                                    rows={timeSeries}
+                                    title="No cache events"
+                                    current={overview.hit_rate}
+                                />
                             </div>
                         </CardContent>
                     </Card>

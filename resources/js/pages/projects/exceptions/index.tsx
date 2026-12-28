@@ -1,6 +1,7 @@
 ﻿import { Head, Link, usePage } from '@inertiajs/react';
 import { AlertCircle, ArrowUpRight } from 'lucide-react';
-import { BarChart, Bar, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
 import { EmptyState } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { Badge } from '@/components/ui/badge';
@@ -64,60 +65,22 @@ export default function ExceptionsIndex({
                 {/* Stats Card */}
                 <Card className="overflow-hidden border-border bg-card shadow-2xl">
                     <CardContent className="p-6">
-                        <div className="mb-6 flex items-start justify-between">
+                        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                             <div>
                                 <div className="text-3xl font-bold text-foreground">
-                                    {formatCompactNumber(overview.total)}
+                                    {overview.total > 0
+                                        ? formatCompactNumber(overview.total)
+                                        : 'Exceptions'}
                                 </div>
                             </div>
                         </div>
-                        <div className="h-[150px] w-full">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={timeSeries}>
-                                    <XAxis dataKey="minute" hide />
-                                    <Tooltip
-                                        content={({ active, payload }) => {
-                                            if (
-                                                active &&
-                                                payload &&
-                                                payload.length
-                                            ) {
-                                                return (
-                                                    <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                        <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                            {
-                                                                payload[0]
-                                                                    .payload
-                                                                    .minute
-                                                            }
-                                                        </div>
-                                                        <div className="flex items-center gap-2">
-                                                            <div className="h-2 w-2 rounded-full bg-red-500" />
-                                                            <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                Exceptions:
-                                                            </span>
-                                                            <span className="text-[10px] font-bold text-foreground">
-                                                                {formatCompactNumber(
-                                                                    payload[0]
-                                                                        .value,
-                                                                )}
-                                                            </span>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            }
-
-                                            return null;
-                                        }}
-                                    />
-                                    <Bar
-                                        dataKey="server_error"
-                                        name="Exceptions"
-                                        fill="#ef4444"
-                                        radius={[2, 2, 0, 0]}
-                                    />
-                                </BarChart>
-                            </ResponsiveContainer>
+                        <div className="h-[166px] w-full">
+                            <ActivityChart
+                                metric="exceptions"
+                                rows={timeSeries}
+                                title="No exceptions recorded"
+                                current={overview.total}
+                            />
                         </div>
                     </CardContent>
                 </Card>

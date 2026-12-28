@@ -1,4 +1,4 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+﻿import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowUpRight, X, Terminal, Globe, FileText } from 'lucide-react';
 import React, { useState } from 'react';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -27,6 +27,40 @@ export default function LogsIndex({ records }: { records: any }) {
     const projectSlug =
         props.current_project?.slug || props.currentProject?.slug;
 
+    const [term, setTerm] = useState(props.filters?.search || '');
+    const bookmark = 'laraowl:logs:' + currentProject.id;
+    const [stored, setStored] = useState<{
+        key: string;
+        values: string[];
+    } | null>(null);
+    const saved = React.useMemo(() => {
+        if (stored?.key === bookmark) {
+            return stored.values;
+        }
+
+        try {
+            const items: unknown = JSON.parse(
+                sessionStorage.getItem(bookmark) || '[]',
+            );
+
+            return Array.isArray(items)
+                ? items
+                      .filter(
+                          (item): item is string => typeof item === 'string',
+                      )
+                      .slice(0, 8)
+                : [];
+        } catch {
+            return [];
+        }
+    }, [bookmark, stored]);
+    const search = (value: string) =>
+        router.get(window.location.pathname, {
+            period: props.period,
+            from: props.from,
+            to: props.to,
+            search: value,
+        });
     const [selectedLog, setSelectedLog] = useState<any>(null);
     const recordHref = (record: number) =>
         showRecord.url(
@@ -71,7 +105,60 @@ export default function LogsIndex({ records }: { records: any }) {
         <>
             <Head title="Logs" />
 
-            <div className="mb-8 space-y-4"></div>
+            <form
+                className="mb-4 flex flex-wrap items-center gap-2 text-xs"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    search(term);
+                }}
+            >
+                <input
+                    aria-label="Search log messages"
+                    placeholder="Search log messages…"
+                    maxLength={200}
+                    className="min-w-0 rounded-md border bg-background px-3 py-2"
+                    value={term}
+                    onChange={(e) => setTerm(e.target.value)}
+                />
+                <button type="submit" className="rounded-md border px-3 py-2">
+                    Search
+                </button>
+                <button
+                    type="button"
+                    disabled={!term.trim()}
+                    onClick={() => {
+                        const next = saved.includes(term)
+                            ? saved.filter((v) => v !== term)
+                            : [term, ...saved].slice(0, 8);
+
+                        try {
+                            sessionStorage.setItem(
+                                bookmark,
+                                JSON.stringify(next),
+                            );
+                        } catch {
+                            /* Keep in memory in private browsers. */
+                        }
+
+                        setStored({ key: bookmark, values: next });
+                    }}
+                >
+                    {saved.includes(term) ? 'Forget' : 'Save in tab'}
+                </button>
+                {saved.map((v) => (
+                    <button
+                        className="max-w-40 truncate rounded-md border px-2 py-1"
+                        type="button"
+                        key={v}
+                        onClick={() => {
+                            setTerm(v);
+                            search(v);
+                        }}
+                    >
+                        {v}
+                    </button>
+                ))}
+            </form>
 
             {data.length > 0 ? (
                 <>

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\Team;
+use App\Services\IngestKeys;
 use App\Services\RecordService;
 use App\Services\TelemetryStore;
 use App\Support\ExceptionTrace;
@@ -29,6 +30,13 @@ class RecordController extends Controller
     public function index(Request $request, Team $current_team, Project $project): Response
     {
         $routeName = $request->route()->getName();
+        if ($request->query('period') === 'custom') {
+            $request->validate([
+                'from' => 'required|date_format:Y-m-d',
+                'to' => 'required|date_format:Y-m-d|after_or_equal:from',
+            ]);
+            abort_if($request->date('from')->diffInDays($request->date('to')) > 365, 422);
+        }
         $period = $request->query('period', '1h');
         $from = $request->query('from');
         $to = $request->query('to');
@@ -61,7 +69,16 @@ class RecordController extends Controller
      */
     protected function renderDashboardIndex(Project $project, string $period, ?string $from, ?string $to): Response
     {
-        return Inertia::render('dashboard/index', $this->recordService->dashboard($project, $period, $from, $to) + [
+        $data = $this->chartData($this->recordService->dashboard($project, $period, $from, $to));
+        $canManage = request()->user()->can('manage', $project);
+
+        return Inertia::render('dashboard/index', $data + [
+            'canManageProject' => $canManage,
+            // An empty filter window does not mean the project needs to be connected.
+            'sdkSetup' => fn () => $canManage && $data['total_requests'] === 0
+                && ! $project->records()->exists() && ! $project->rollups()->exists()
+                ? ['hasKey' => IngestKeys::hasActive($project), 'serverUrl' => url('/')]
+                : null,
             'from' => $from,
             'to' => $to,
         ]);
@@ -126,11 +143,6 @@ class RecordController extends Controller
     protected function renderUptimeIndex(Project $project, string $period, ?string $from, ?string $to): Response
     {
         return $this->renderWithStats('projects/uptime', $this->recordService->getUptimeStats($project, $period, $from, $to), $project, $period, $from, $to);
-    }
-
-    protected function renderSecurityIndex(Project $project, string $period, ?string $from, ?string $to): Response
-    {
-        return $this->renderWithStats('projects/security', $this->recordService->getSecurityStats($project, $period, $from, $to), $project, $period, $from, $to);
     }
 
     protected function renderCacheIndex(Project $project, string $period, ?string $from, ?string $to): Response
@@ -207,15 +219,6 @@ class RecordController extends Controller
         return Inertia::render('projects/users/show', $this->recordService->getUserHistory($project, $hash, $period, $from, $to));
     }
 
-    public function showSecurityDetails(Request $request, Team $current_team, Project $project, string $hash): Response
-    {
-        $period = $request->query('period', '1h');
-        $from = $request->query('from');
-        $to = $request->query('to');
-
-        return Inertia::render('projects/security/show', $this->recordService->getSecurityHistoryByHash($project, $hash, $period, $from, $to));
-    }
-
     /**
      * Helpers
      */
@@ -245,9 +248,51 @@ class RecordController extends Controller
         ]);
     }
 
+    /** Compact long series for the UI only. Never average the averages without weights. */
+    private function chartData(array $data): array
+    {
+        foreach (['timeSeries', 'exceptionTimeSeries'] as $key) {
+            $points = $data[$key] ?? [];
+            // Preserve distinct hourly counts before a compacted bin can straddle two hours.
+            if ($key === 'timeSeries' && count($points) > 240 && isset($points[0]['at'])
+                && $points[0]['end'] - $points[0]['at'] === 60
+                && (isset($data['auth_users_count']) || isset($data['users']))) {
+                $hours = [];
+                foreach ($points as $row) {
+                    $at = intdiv($row['at'], 3600) * 3600;
+                    $hours[$at] = ['at' => $at, 'end' => $at + 3600,
+                        'active_users' => max($hours[$at]['active_users'] ?? 0, $row['active_users'])];
+                }
+                $data['hourlyUsers'] = array_values($hours);
+            }
+            if (count($points) <= 240) {
+                continue;
+            }
+            $width = (int) ceil(count($points) / 240);
+            $data[$key] = [];
+            foreach (array_chunk($points, $width) as $chunk) {
+                $point = $chunk[0];
+                foreach (['total', 'ok', 'client_error', 'server_error', 'hits', 'misses', 'writes', 'total_requests', 'authed', 'guest'] as $field) {
+                    $point[$field] = array_sum(array_column($chunk, $field));
+                }
+                $point['minute'] .= ' – '.end($chunk)['minute'];
+                $point['active_users'] = max(array_column($chunk, 'active_users'));
+                $n = array_sum(array_column($chunk, 'duration_count'));
+                $point['avg_duration'] = $n ? round(array_sum(array_column($chunk, 'duration_sum')) / $n, 2) : 0;
+                $point['end'] = end($chunk)['end'] ?? null;
+                $point['duration_count'] = $n;
+                unset($point['duration_sum']);
+                $data[$key][] = $point;
+            }
+        }
+
+        return $data;
+    }
+
     protected function renderWithStats(string $component, array $data, Project $project, string $period, ?string $from = null, ?string $to = null): Response
     {
-        return Inertia::render($component.'/index', array_merge($data, [
+        return Inertia::render($component.'/index', array_merge($this->chartData($data), [
+            'chartContext' => fn () => $this->recordService->chartContext($project, $component, $period, $from, $to),
             'stats' => $this->recordService->getQuickStats($project, $period, $from, $to),
             'period' => $period,
             'from' => $from,
@@ -257,7 +302,7 @@ class RecordController extends Controller
 
     protected function resolveTypeFromRoute(string $routeName): string
     {
-        $map = ['dashboard' => 'request', 'users' => 'user', 'security' => 'security'];
+        $map = ['dashboard' => 'request', 'users' => 'user'];
 
         return $map[$routeName] ?? Str::singular($routeName);
     }

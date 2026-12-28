@@ -41,9 +41,18 @@ export function AppFooter() {
 
     return (
         <footer className="mt-auto border-t border-border/50 px-6 py-4 md:px-8">
-            <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 text-xs text-muted-foreground">
+            <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 text-xs text-muted-foreground">
                 <span>LaraOwl v{version}</span>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
+                    <a
+                        href="https://docs.laraowl.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground"
+                    >
+                        Documentation
+                        <ExternalLink className="size-3" aria-hidden="true" />
+                    </a>
                     <a
                         href="https://github.com/laraowl/laraowl/releases"
                         target="_blank"

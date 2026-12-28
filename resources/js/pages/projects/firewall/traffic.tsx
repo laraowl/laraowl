@@ -11,7 +11,8 @@ import {
     MapPin,
     ShieldAlert,
 } from 'lucide-react';
-import { AreaChart, Area, ResponsiveContainer } from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Icon } from '@/components/ui/icon';
@@ -20,18 +21,13 @@ import { ConnectCloudflare } from './components/connect-cloudflare';
 
 const Sparkline = ({ data, color }: { data: number[]; color: string }) => (
     <div className="h-6 w-16">
-        <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data.map((v) => ({ v }))}>
-                <Area
-                    type="monotone"
-                    dataKey="v"
-                    stroke={color}
-                    fill={color}
-                    fillOpacity={0.1}
-                    strokeWidth={1.5}
-                />
-            </AreaChart>
-        </ResponsiveContainer>
+        <ActivityChart
+            metric="trend"
+            rows={data?.map((v) => ({ v })) ?? []}
+            title="No recent activity"
+            small
+            color={color}
+        />
     </div>
 );
 

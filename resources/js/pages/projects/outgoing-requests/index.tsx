@@ -1,14 +1,7 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+﻿import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Globe, ArrowUpRight } from 'lucide-react';
-import {
-    BarChart,
-    Bar,
-    ResponsiveContainer,
-    AreaChart,
-    Area,
-    Tooltip,
-    XAxis,
-} from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
 import { EmptyState } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { Card, CardContent } from '@/components/ui/card';
@@ -41,7 +34,7 @@ export default function OutgoingRequestsIndex({
     from?: string | null;
     to?: string | null;
 }) {
-    const { props }: any = usePage();
+    const { props, url: usePageUrl }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const currentProject = props.current_project || props.currentProject;
     const projectSlug =
@@ -71,7 +64,7 @@ export default function OutgoingRequestsIndex({
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <Card className="overflow-hidden border-border bg-card shadow-2xl">
                         <CardContent className="p-6">
-                            <div className="mb-6 flex items-start justify-between">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                 <div>
                                     <div className="mb-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
                                         Requests (Current View)
@@ -80,118 +73,25 @@ export default function OutgoingRequestsIndex({
                                         {formatCompactNumber(overview.total)}
                                     </div>
                                 </div>
-                                <div className="flex gap-4 text-[10px] font-bold tracking-tighter uppercase">
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-muted-foreground/40"></span>{' '}
-                                        OK{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(overview.ok)}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-red-500"></span>{' '}
-                                        Failed{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(
-                                                overview.failed,
-                                            )}
-                                        </span>
-                                    </div>
-                                </div>
                             </div>
-                            <div className="h-[120px] w-full">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart data={timeSeries}>
-                                        <XAxis dataKey="minute" hide />
-                                        <Tooltip
-                                            content={({ active, payload }) => {
-                                                if (
-                                                    active &&
-                                                    payload &&
-                                                    payload.length
-                                                ) {
-                                                    return (
-                                                        <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                            <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                {
-                                                                    payload[0]
-                                                                        .payload
-                                                                        .minute
-                                                                }
-                                                            </div>
-                                                            <div className="grid gap-1">
-                                                                {payload.map(
-                                                                    (
-                                                                        entry: any,
-                                                                        index: number,
-                                                                    ) => (
-                                                                        <div
-                                                                            key={
-                                                                                index
-                                                                            }
-                                                                            className="flex items-center gap-2"
-                                                                        >
-                                                                            <div
-                                                                                className="h-2 w-2 rounded-full"
-                                                                                style={{
-                                                                                    backgroundColor:
-                                                                                        entry.color,
-                                                                                }}
-                                                                            />
-                                                                            <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                                {
-                                                                                    entry.name
-                                                                                }
-
-                                                                                :
-                                                                            </span>
-                                                                            <span className="text-[10px] font-bold text-foreground">
-                                                                                {formatCompactNumber(
-                                                                                    entry.value,
-                                                                                )}
-                                                                            </span>
-                                                                        </div>
-                                                                    ),
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return null;
-                                            }}
-                                        />
-                                        <Bar
-                                            dataKey="ok"
-                                            name="1/2/3xx"
-                                            fill="rgba(255,255,255,0.4)"
-                                            radius={[2, 2, 0, 0]}
-                                            stackId="a"
-                                        />
-                                        <Bar
-                                            dataKey="client_error"
-                                            name="4xx"
-                                            fill="#f97316"
-                                            radius={[2, 2, 0, 0]}
-                                            stackId="a"
-                                        />
-                                        <Bar
-                                            dataKey="server_error"
-                                            name="5xx"
-                                            fill="#ef4444"
-                                            radius={[2, 2, 0, 0]}
-                                            stackId="a"
-                                        />
-                                    </BarChart>
-                                </ResponsiveContainer>
+                            <div className="h-[190px] w-full">
+                                <ActivityChart
+                                    metric="http"
+                                    rows={timeSeries}
+                                    title="No outgoing requests"
+                                    current={overview.total}
+                                />
                             </div>
                         </CardContent>
                     </Card>
 
                     <Card className="overflow-hidden border-border bg-card shadow-2xl">
                         <CardContent className="p-6">
-                            <div className="mb-6 flex items-start justify-between">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                 <div>
+                                    <div className="mb-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+                                        Average duration
+                                    </div>
                                     <div className="text-3xl font-bold text-foreground">
                                         {formatMicroSeconds(
                                             overview.avg_duration,
@@ -199,57 +99,14 @@ export default function OutgoingRequestsIndex({
                                     </div>
                                 </div>
                             </div>
-                            <div className="relative h-[120px] w-full">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <AreaChart data={timeSeries}>
-                                        <XAxis dataKey="minute" hide />
-                                        <Tooltip
-                                            content={({ active, payload }) => {
-                                                if (
-                                                    active &&
-                                                    payload &&
-                                                    payload.length
-                                                ) {
-                                                    return (
-                                                        <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                            <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                {
-                                                                    payload[0]
-                                                                        .payload
-                                                                        .minute
-                                                                }
-                                                            </div>
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="h-2 w-2 rounded-full bg-orange-500" />
-                                                                <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                    Avg
-                                                                    Duration:
-                                                                </span>
-                                                                <span className="text-[10px] font-bold text-foreground">
-                                                                    {formatMicroSeconds(
-                                                                        payload[0]
-                                                                            .value,
-                                                                    )}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return null;
-                                            }}
-                                        />
-                                        <Area
-                                            type="monotone"
-                                            dataKey="avg_duration"
-                                            name="Avg Duration"
-                                            stroke="#f97316"
-                                            fill="#f97316"
-                                            fillOpacity={0.1}
-                                            strokeWidth={2}
-                                        />
-                                    </AreaChart>
-                                </ResponsiveContainer>
+                            <div className="relative h-[166px] w-full">
+                                <ActivityChart
+                                    metric="duration"
+                                    rows={timeSeries}
+                                    title="No duration measurements"
+                                    color="#f97316"
+                                    current={overview.avg_duration / 1000}
+                                />
                             </div>
                         </CardContent>
                     </Card>
@@ -274,6 +131,46 @@ export default function OutgoingRequestsIndex({
                                         <TableRow className="border-border text-[10px] font-bold text-muted-foreground uppercase hover:bg-transparent">
                                             <TableHead className="pl-6">
                                                 Host
+                                                <select
+                                                    aria-label="Rank hosts"
+                                                    className="ml-2 rounded border bg-background px-1 py-1"
+                                                    value={
+                                                        new URLSearchParams(
+                                                            usePageUrl.split(
+                                                                '?',
+                                                            )[1],
+                                                        ).get('rank') || 'total'
+                                                    }
+                                                    onChange={(e) =>
+                                                        router.get(
+                                                            window.location
+                                                                .pathname,
+                                                            {
+                                                                period,
+                                                                from,
+                                                                to,
+                                                                rank: e.target
+                                                                    .value,
+                                                            },
+                                                            {
+                                                                preserveScroll: true,
+                                                            },
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="total">
+                                                        Volume
+                                                    </option>
+                                                    <option value="avg_duration">
+                                                        Slowest
+                                                    </option>
+                                                    <option value="server_error_count">
+                                                        Most 5xx
+                                                    </option>
+                                                    <option value="client_error_count">
+                                                        Most 4xx
+                                                    </option>
+                                                </select>
                                             </TableHead>
                                             <TableHead className="text-center">
                                                 1/2/3xx

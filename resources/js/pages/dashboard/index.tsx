@@ -1,23 +1,18 @@
-﻿import { Head, usePage, Link } from '@inertiajs/react';
-import { formatDistanceToNow } from 'date-fns';
+import { Head, usePage, Link } from '@inertiajs/react';
+
 import {
     Activity as ActivityIcon,
-    AlertCircle,
     ArrowUpRight,
+    AlertCircle,
     LayoutGrid,
     Users as UsersIcon,
     Plus,
     Settings2,
 } from 'lucide-react';
-import {
-    AreaChart,
-    Area,
-    ResponsiveContainer,
-    BarChart,
-    Bar,
-    Tooltip,
-    XAxis,
-} from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
+import { ApplicationHealth } from '@/components/application-health';
+import { SdkSetup, SdkSetupCard } from '@/components/sdk-setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -25,7 +20,7 @@ import { useLiveReload } from '@/hooks/use-live-reload';
 import AppLayout from '@/layouts/app-layout';
 import { appendMonitoringQuery } from '@/lib/monitoring-query';
 import { userMetadata } from '@/lib/user-metadata';
-import { formatMicroSeconds, formatCompactNumber } from '@/lib/utils';
+import { cn, formatMicroSeconds, formatCompactNumber } from '@/lib/utils';
 
 type DashboardUser = {
     user_id?: string | number | null;
@@ -81,6 +76,7 @@ function UserIdentity({
 }
 
 export default function Dashboard({
+    healthInsights,
     total_requests,
     request_breakdown,
     duration_stats,
@@ -91,7 +87,9 @@ export default function Dashboard({
     impacted_users,
     active_users,
     auth_users_count,
-    guest_users_count,
+    impacted_count,
+    canManageProject,
+    sdkSetup,
     uptime_status,
     period,
     from,
@@ -108,23 +106,26 @@ export default function Dashboard({
             to,
         });
 
+    const rangeLabel =
+        period === 'custom'
+            ? 'from ' + from + ' to ' + to
+            : 'in the last ' + period;
     const uptimeEnabled = currentProject?.uptime_monitoring_enabled ?? true;
 
     useLiveReload(currentProject?.id);
-
-    const exceptionSeries = exceptionTimeSeries?.slice(-20) || [];
-    const maxExceptionCount = exceptionSeries.reduce(
-        (max: number, d: any) => Math.max(max, d.total || 0),
-        0,
-    );
 
     return (
         <>
             <Head title={`Dashboard - ${currentProject?.name}`} />
 
             <div className="animate-in space-y-12 duration-700 fade-in">
-                {/* Section: Health & Setup */}
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <section
+                    aria-label="Service overview"
+                    className={cn(
+                        'grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12',
+                        total_requests > 0 && 'auto-rows-fr',
+                    )}
+                >
                     {/* Uptime Status */}
                     <Card className="relative overflow-hidden border-border bg-card shadow-2xl lg:col-span-4">
                         <div
@@ -189,129 +190,67 @@ export default function Dashboard({
                     </Card>
 
                     {/* Dynamic Guide or Insights */}
-                    {total_requests === 0 ? (
-                        <Card className="overflow-hidden border-border bg-card/40 shadow-2xl lg:col-span-8">
-                            <CardContent className="flex flex-col items-stretch p-0 md:flex-row">
-                                <div className="flex-1 space-y-4 p-8">
-                                    <div className="text-[10px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
-                                        Quick Integration
-                                    </div>
-                                    <div className="space-y-1">
-                                        <h3 className="text-sm font-black tracking-tight text-foreground uppercase">
-                                            Connect your Laravel app
-                                        </h3>
-                                        <p className="text-[10px] leading-relaxed text-muted-foreground">
-                                            Install the client package to start
-                                            receiving real-time monitoring data.
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <code className="flex-1 rounded-lg border border-border/50 bg-muted px-3 py-1.5 font-mono text-[10px] font-bold text-primary">
-                                            composer require laraowl/client
-                                        </code>
-                                        <Button
-                                            variant="outline"
-                                            size="icon"
-                                            className="size-8 rounded-lg"
-                                            onClick={() => {
-                                                navigator.clipboard.writeText(
-                                                    'composer require laraowl/client',
-                                                );
-                                            }}
-                                        >
-                                            <ArrowUpRight className="size-3" />
-                                        </Button>
-                                    </div>
-                                </div>
-                                <div className="flex flex-col justify-center gap-4 border-l border-border/50 bg-muted/30 p-8 md:w-64">
-                                    <div className="space-y-1">
-                                        <div className="text-[9px] font-black text-muted-foreground uppercase">
-                                            Your API Token
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <code className="truncate font-mono text-[10px] font-bold opacity-50">
-                                                ••••••••••••••••••••••••
-                                            </code>
-                                        </div>
-                                    </div>
-                                    <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        className="h-7 rounded-md text-[9px] font-black tracking-widest uppercase"
-                                        asChild
+                    {canManageProject && sdkSetup && total_requests === 0 ? (
+                        <SdkSetupCard
+                            hasKey={sdkSetup.hasKey}
+                            serverUrl={sdkSetup.serverUrl}
+                            settings={`/${teamSlug}/${projectSlug}/settings?tab=api`}
+                        />
+                    ) : total_requests === 0 ? (
+                        <Card className="min-w-0 justify-center border-border bg-card/40 py-0 shadow-2xl lg:col-span-8">
+                            <CardContent className="space-y-3 p-6">
+                                <h3 className="text-sm font-bold">
+                                    No requests in this time range
+                                </h3>
+                                {period !== '30d' && (
+                                    <Link
+                                        className="text-sm underline"
+                                        href={`/${teamSlug}/${projectSlug}/dashboard?period=30d`}
                                     >
+                                        View last 30 days
+                                    </Link>
+                                )}
+                                {canManageProject && (
+                                    <details className="text-sm">
+                                        <summary className="cursor-pointer">
+                                            Connect a service
+                                        </summary>
+                                        <SdkSetup />
                                         <Link
-                                            href={`/${teamSlug}/${projectSlug}/settings#api`}
+                                            className="underline"
+                                            href={`/${teamSlug}/${projectSlug}/settings?tab=api`}
                                         >
-                                            Configure Token
+                                            Manage ingest keys
                                         </Link>
-                                    </Button>
-                                </div>
+                                    </details>
+                                )}
                             </CardContent>
                         </Card>
                     ) : (
-                        <Card className="overflow-hidden border-border bg-card/40 shadow-2xl lg:col-span-8">
-                            <CardContent className="grid grid-cols-1 gap-8 p-8 md:grid-cols-2">
-                                <div className="space-y-2">
-                                    <div className="text-[10px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
-                                        Integration Status
-                                    </div>
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="flex size-8 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10">
-                                            <div className="size-2 animate-pulse rounded-full bg-emerald-500" />
-                                        </div>
-                                        <div className="space-y-0.5">
-                                            <div className="text-xs font-black tracking-tight text-foreground uppercase">
-                                                Active & Connected
-                                            </div>
-                                            <div className="text-[9px] font-bold tracking-widest text-muted-foreground uppercase">
-                                                Receiving Data
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <p className="pl-10 text-[10px] font-medium text-muted-foreground/60">
-                                        Last sync{' '}
-                                        {formatDistanceToNow(new Date())} ago
-                                    </p>
-                                </div>
-                                <div className="space-y-2">
-                                    <div className="text-[10px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
-                                        Performance Health
-                                    </div>
-                                    <div className="flex items-center gap-2.5">
-                                        <div className="flex size-8 items-center justify-center rounded-lg border border-primary/20 bg-primary/10">
-                                            <ActivityIcon className="size-4 text-primary" />
-                                        </div>
-                                        <div className="space-y-0.5">
-                                            <div className="text-xs font-black tracking-tight text-foreground uppercase">
-                                                {duration_stats?.avg < 500_000
-                                                    ? 'System Optimized'
-                                                    : 'Latency Detected'}
-                                            </div>
-                                            <div className="text-[9px] font-bold tracking-widest text-muted-foreground uppercase">
-                                                {formatMicroSeconds(
-                                                    duration_stats?.avg,
-                                                )}{' '}
-                                                Average
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-2 pl-10">
-                                        <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-                                            <div
-                                                className={`h-full rounded-full ${duration_stats?.avg < 500_000 ? 'bg-emerald-500' : 'bg-orange-500'}`}
-                                                style={{
-                                                    width: `${Math.min(100, (duration_stats?.avg / 1000) * 100)}%`,
-                                                }}
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </CardContent>
+                        <Card className="min-w-0 justify-center overflow-hidden border-border bg-card py-0 shadow-2xl lg:col-span-8">
+                            <ApplicationHealth
+                                requests={Number(total_requests)}
+                                insights={healthInsights}
+                                errors={Number(request_breakdown.server_error)}
+                                timed={Number(duration_stats.samples)}
+                                p95={Number(duration_stats.p95)}
+                                jobs={
+                                    Number(job_stats?.processed ?? 0) +
+                                    Number(job_stats?.failed ?? 0) +
+                                    Number(job_stats?.released ?? 0)
+                                }
+                                failed={Number(job_stats?.failed)}
+                                href={monitoringHref}
+                                base={`/${teamSlug}/${projectSlug}`}
+                                range={
+                                    period === 'custom'
+                                        ? from + ' – ' + to
+                                        : 'Last ' + period
+                                }
+                            />
                         </Card>
                     )}
-                </div>
-
+                </section>
                 {/* Section: Activity */}
                 <section className="space-y-4">
                     <div className="flex items-center justify-between">
@@ -337,7 +276,7 @@ export default function Dashboard({
                         {/* Requests Card */}
                         <Card className="group overflow-hidden border-border bg-card shadow-2xl">
                             <CardContent className="p-8">
-                                <div className="mb-8 flex items-start justify-between">
+                                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                     <div>
                                         <div className="mb-1 text-[10px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
                                             Requests
@@ -348,141 +287,14 @@ export default function Dashboard({
                                             )}
                                         </div>
                                     </div>
-                                    <div className="flex gap-6">
-                                        <div className="text-right">
-                                            <div className="flex items-center justify-end gap-1.5">
-                                                <span className="h-2 w-2 rounded-full bg-muted-foreground/30"></span>{' '}
-                                                <span className="text-[10px] font-black tracking-tighter text-muted-foreground uppercase">
-                                                    1/2/3xx
-                                                </span>
-                                            </div>
-                                            <div className="text-lg font-black text-foreground">
-                                                {formatCompactNumber(
-                                                    request_breakdown?.ok || 0,
-                                                )}
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <div className="flex items-center justify-end gap-1.5">
-                                                <span className="h-2 w-2 rounded-full bg-orange-500"></span>{' '}
-                                                <span className="text-[10px] font-black tracking-tighter text-muted-foreground uppercase">
-                                                    4xx
-                                                </span>
-                                            </div>
-                                            <div className="text-lg font-black text-foreground">
-                                                {formatCompactNumber(
-                                                    request_breakdown?.client_error ||
-                                                        0,
-                                                )}
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <div className="flex items-center justify-end gap-1.5">
-                                                <span className="h-2 w-2 rounded-full bg-red-500"></span>{' '}
-                                                <span className="text-[10px] font-black tracking-tighter text-muted-foreground uppercase">
-                                                    5xx
-                                                </span>
-                                            </div>
-                                            <div className="text-lg font-black text-foreground">
-                                                {formatCompactNumber(
-                                                    request_breakdown?.server_error ||
-                                                        0,
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
                                 </div>
-                                <div className="h-[120px] w-full">
-                                    <ResponsiveContainer
-                                        width="100%"
-                                        height="100%"
-                                    >
-                                        <BarChart data={timeSeries}>
-                                            <XAxis dataKey="minute" hide />
-                                            <Tooltip
-                                                content={({
-                                                    active,
-                                                    payload,
-                                                }) => {
-                                                    if (
-                                                        active &&
-                                                        payload &&
-                                                        payload.length
-                                                    ) {
-                                                        return (
-                                                            <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                                <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                    {
-                                                                        payload[0]
-                                                                            .payload
-                                                                            .minute
-                                                                    }
-                                                                </div>
-                                                                <div className="grid gap-1">
-                                                                    {payload.map(
-                                                                        (
-                                                                            entry: any,
-                                                                            index: number,
-                                                                        ) => (
-                                                                            <div
-                                                                                key={
-                                                                                    index
-                                                                                }
-                                                                                className="flex items-center gap-2"
-                                                                            >
-                                                                                <div
-                                                                                    className="h-2 w-2 rounded-full"
-                                                                                    style={{
-                                                                                        backgroundColor:
-                                                                                            entry.color,
-                                                                                    }}
-                                                                                />
-                                                                                <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                                    {
-                                                                                        entry.name
-                                                                                    }
-
-                                                                                    :
-                                                                                </span>
-                                                                                <span className="text-[10px] font-bold text-foreground">
-                                                                                    {formatCompactNumber(
-                                                                                        entry.value,
-                                                                                    )}
-                                                                                </span>
-                                                                            </div>
-                                                                        ),
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    }
-
-                                                    return null;
-                                                }}
-                                            />
-                                            <Bar
-                                                dataKey="ok"
-                                                name="1/2/3xx"
-                                                fill="rgba(255,255,255,0.4)"
-                                                radius={[2, 2, 0, 0]}
-                                                stackId="a"
-                                            />
-                                            <Bar
-                                                dataKey="client_error"
-                                                name="4xx"
-                                                fill="#f97316"
-                                                radius={[2, 2, 0, 0]}
-                                                stackId="a"
-                                            />
-                                            <Bar
-                                                dataKey="server_error"
-                                                name="5xx"
-                                                fill="#ef4444"
-                                                radius={[2, 2, 0, 0]}
-                                                stackId="a"
-                                            />
-                                        </BarChart>
-                                    </ResponsiveContainer>
+                                <div className="h-[190px] w-full">
+                                    <ActivityChart
+                                        metric="http"
+                                        rows={timeSeries}
+                                        title="No requests recorded"
+                                        current={total_requests}
+                                    />
                                 </div>
                             </CardContent>
                         </Card>
@@ -490,7 +302,7 @@ export default function Dashboard({
                         {/* Duration Card */}
                         <Card className="group overflow-hidden border-border bg-card shadow-2xl">
                             <CardContent className="p-8">
-                                <div className="mb-8 flex items-start justify-between">
+                                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                     <div>
                                         <div className="mb-1 text-[10px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
                                             Duration
@@ -523,93 +335,25 @@ export default function Dashboard({
                                             <div className="flex items-center justify-end gap-1.5">
                                                 <span className="h-2 w-2 rounded-full bg-orange-500"></span>{' '}
                                                 <span className="text-[10px] font-black tracking-tighter text-muted-foreground uppercase">
-                                                    P95
+                                                    P95 ≈
                                                 </span>
                                             </div>
                                             <div className="text-lg font-black text-foreground">
                                                 {formatMicroSeconds(
-                                                    duration_stats?.max,
+                                                    duration_stats?.p95,
                                                 )}
                                             </div>
                                         </div>
                                     </div>
                                 </div>
-                                <div className="h-[120px] w-full">
-                                    <ResponsiveContainer
-                                        width="100%"
-                                        height="100%"
-                                    >
-                                        <AreaChart data={timeSeries}>
-                                            <defs>
-                                                <linearGradient
-                                                    id="colorAvg"
-                                                    x1="0"
-                                                    y1="0"
-                                                    x2="0"
-                                                    y2="1"
-                                                >
-                                                    <stop
-                                                        offset="5%"
-                                                        stopColor="#f97316"
-                                                        stopOpacity={0.1}
-                                                    />
-                                                    <stop
-                                                        offset="95%"
-                                                        stopColor="#f97316"
-                                                        stopOpacity={0}
-                                                    />
-                                                </linearGradient>
-                                            </defs>
-                                            <XAxis dataKey="minute" hide />
-                                            <Tooltip
-                                                content={({
-                                                    active,
-                                                    payload,
-                                                }) => {
-                                                    if (
-                                                        active &&
-                                                        payload &&
-                                                        payload.length
-                                                    ) {
-                                                        return (
-                                                            <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                                <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                    {
-                                                                        payload[0]
-                                                                            .payload
-                                                                            .minute
-                                                                    }
-                                                                </div>
-                                                                <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-2 rounded-full bg-orange-500" />
-                                                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                        Avg:
-                                                                    </span>
-                                                                    <span className="text-[10px] font-bold text-foreground">
-                                                                        {formatMicroSeconds(
-                                                                            payload[0]
-                                                                                .value,
-                                                                        )}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    }
-
-                                                    return null;
-                                                }}
-                                            />
-                                            <Area
-                                                type="monotone"
-                                                dataKey="avg_duration"
-                                                name="Avg Duration"
-                                                stroke="#f97316"
-                                                strokeWidth={2}
-                                                fillOpacity={1}
-                                                fill="url(#colorAvg)"
-                                            />
-                                        </AreaChart>
-                                    </ResponsiveContainer>
+                                <div className="h-[166px] w-full">
+                                    <ActivityChart
+                                        metric="duration"
+                                        rows={timeSeries}
+                                        title="No duration measurements"
+                                        color="#f97316"
+                                        current={duration_stats.avg / 1000}
+                                    />
                                 </div>
                             </CardContent>
                         </Card>
@@ -644,42 +388,28 @@ export default function Dashboard({
                                 EXCEPTIONS
                             </Badge>
                             <h3 className="mb-2 text-xl leading-tight font-black tracking-tight text-foreground">
-                                {total_exceptions} exceptions reported in the
-                                last {period}.
+                                {total_exceptions} exceptions reported{' '}
+                                {rangeLabel}.
                             </h3>
                             <p className="text-xs font-medium text-muted-foreground">
-                                Errors have impacted{' '}
-                                {impacted_users?.length || 0} users.
+                                Errors have impacted {impacted_count} users.
                             </p>
 
                             <div className="mt-auto pt-8">
-                                <div className="mb-8 flex h-[100px] w-full items-end gap-1">
-                                    {exceptionSeries.map(
-                                        (d: any, i: number) => (
-                                            <div
-                                                key={i}
-                                                className="group relative flex-1 rounded-t-sm bg-red-500/10"
-                                                style={{
-                                                    height: `${maxExceptionCount > 0 ? Math.min(100, ((d.total || 0) / maxExceptionCount) * 100) : 0}%`,
-                                                    minHeight:
-                                                        (d.total || 0) > 0
-                                                            ? '4px'
-                                                            : '2px',
-                                                }}
-                                            >
-                                                {(d.total || 0) > 0 && (
-                                                    <div className="absolute inset-0 rounded-t-sm bg-red-500" />
-                                                )}
-                                            </div>
-                                        ),
-                                    )}
+                                <div className="mb-6 h-[165px] w-full">
+                                    <ActivityChart
+                                        metric="exceptions"
+                                        current={total_exceptions}
+                                        rows={exceptionTimeSeries ?? []}
+                                        title="No exceptions recorded"
+                                    />
                                 </div>
                                 <div className="mb-6 flex items-center gap-4 text-[9px] font-black tracking-widest text-muted-foreground/60 uppercase">
                                     <div className="flex items-center gap-1.5">
                                         <span className="size-1.5 rounded-full bg-muted-foreground/20"></span>{' '}
                                         {total_exceptions > 0
                                             ? 'Analyzing'
-                                            : 'All Clear'}
+                                            : 'None recorded'}
                                     </div>
                                     <div className="flex items-center gap-1.5">
                                         <span className="size-1.5 rounded-full bg-red-500"></span>{' '}
@@ -699,7 +429,7 @@ export default function Dashboard({
                         </Card>
 
                         {/* Setup Thresholds */}
-                        <Card className="group flex cursor-pointer flex-col items-center justify-center border-dashed border-border bg-card p-6 text-center shadow-2xl transition-all hover:border-primary/50 lg:col-span-4">
+                        <Card className="group flex flex-col items-center justify-center border-dashed border-border bg-card p-6 text-center shadow-2xl transition-all hover:border-primary/50 lg:col-span-4">
                             <div className="mb-6 flex size-12 items-center justify-center rounded-xl border border-border bg-muted transition-transform group-hover:scale-110">
                                 <Settings2 className="size-6 text-muted-foreground" />
                             </div>
@@ -710,9 +440,21 @@ export default function Dashboard({
                                 Configure your performance thresholds to start
                                 monitoring.
                             </p>
-                            <Button className="h-9 gap-2 rounded-lg bg-primary px-6 text-[10px] font-black tracking-widest text-primary-foreground uppercase">
-                                <Plus className="size-3.5" /> Add Threshold
-                            </Button>
+                            {canManageProject ? (
+                                <Button asChild size="sm">
+                                    <Link
+                                        href={`/${teamSlug}/${projectSlug}/settings?tab=thresholds`}
+                                    >
+                                        <Plus className="size-3.5" /> Add
+                                        Threshold
+                                    </Link>
+                                </Button>
+                            ) : (
+                                <span className="text-xs text-muted-foreground">
+                                    Ask a project manager to configure
+                                    thresholds.
+                                </span>
+                            )}
                         </Card>
 
                         {/* Jobs & Durations */}
@@ -799,11 +541,9 @@ export default function Dashboard({
                                 EXCEPTIONS
                             </Badge>
                             <h3 className="mb-8 text-xl leading-tight font-black tracking-tight text-foreground">
-                                {impacted_users?.length || 0}{' '}
-                                {impacted_users?.length === 1
-                                    ? 'user'
-                                    : 'users'}{' '}
-                                impacted by exceptions in the last {period}.
+                                {impacted_count}{' '}
+                                {impacted_count === 1 ? 'user' : 'users'}{' '}
+                                impacted by exceptions {rangeLabel}.
                             </h3>
 
                             <div className="mb-8 space-y-2">
@@ -840,7 +580,7 @@ export default function Dashboard({
                                 REQUESTS
                             </Badge>
                             <h3 className="mb-8 text-xl leading-tight font-black tracking-tight text-foreground">
-                                Most active users in the last {period}.
+                                Most active users {rangeLabel}.
                             </h3>
 
                             <div className="mb-8 space-y-2">
@@ -873,7 +613,7 @@ export default function Dashboard({
                         {/* Auth vs Guest Charts */}
                         <div className="min-w-0 space-y-6 @4xl:col-span-4">
                             <Card className="border-border bg-card p-6 shadow-2xl">
-                                <div className="mb-6 flex items-start justify-between">
+                                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                     <div>
                                         <div className="mb-1 text-[9px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
                                             Authenticated Users
@@ -885,63 +625,18 @@ export default function Dashboard({
                                         </div>
                                     </div>
                                 </div>
-                                <div className="h-[80px] w-full">
-                                    <ResponsiveContainer
-                                        width="100%"
-                                        height="100%"
-                                    >
-                                        <BarChart data={timeSeries?.slice(-15)}>
-                                            <XAxis dataKey="minute" hide />
-                                            <Tooltip
-                                                content={({
-                                                    active,
-                                                    payload,
-                                                }) => {
-                                                    if (
-                                                        active &&
-                                                        payload &&
-                                                        payload.length
-                                                    ) {
-                                                        return (
-                                                            <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                                <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                    {
-                                                                        payload[0]
-                                                                            .payload
-                                                                            .minute
-                                                                    }
-                                                                </div>
-                                                                <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-2 rounded-full bg-emerald-500" />
-                                                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                        Users:
-                                                                    </span>
-                                                                    <span className="text-[10px] font-bold text-foreground">
-                                                                        {formatCompactNumber(
-                                                                            payload[0]
-                                                                                .value,
-                                                                        )}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    }
-
-                                                    return null;
-                                                }}
-                                            />
-                                            <Bar
-                                                dataKey="active_users"
-                                                fill="#10b981"
-                                                radius={[1, 1, 0, 0]}
-                                            />
-                                        </BarChart>
-                                    </ResponsiveContainer>
+                                <div className="h-[166px] w-full">
+                                    <ActivityChart
+                                        metric="users"
+                                        rows={timeSeries}
+                                        title="No active users"
+                                        current={auth_users_count}
+                                    />
                                 </div>
                             </Card>
 
                             <Card className="border-border bg-card p-6 shadow-2xl">
-                                <div className="mb-6 flex items-start justify-between">
+                                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                     <div>
                                         <div className="mb-1 text-[9px] font-black tracking-widest text-muted-foreground uppercase opacity-50">
                                             Requests
@@ -952,95 +647,14 @@ export default function Dashboard({
                                             )}
                                         </div>
                                     </div>
-                                    <div className="flex gap-4 text-[8px] font-black tracking-widest uppercase">
-                                        <div className="flex items-center gap-1">
-                                            <span className="size-1.5 rounded-full bg-emerald-500"></span>{' '}
-                                            Auth{' '}
-                                            <span className="text-foreground">
-                                                {auth_users_count || 0}
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center gap-1">
-                                            <span className="size-1.5 rounded-full bg-orange-500"></span>{' '}
-                                            Guest{' '}
-                                            <span className="text-foreground">
-                                                {guest_users_count || 0}
-                                            </span>
-                                        </div>
-                                    </div>
                                 </div>
-                                <div className="h-[80px] w-full">
-                                    <ResponsiveContainer
-                                        width="100%"
-                                        height="100%"
-                                    >
-                                        <BarChart data={timeSeries?.slice(-15)}>
-                                            <XAxis dataKey="minute" hide />
-                                            <Tooltip
-                                                content={({
-                                                    active,
-                                                    payload,
-                                                }) => {
-                                                    if (
-                                                        active &&
-                                                        payload &&
-                                                        payload.length
-                                                    ) {
-                                                        return (
-                                                            <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                                <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                    {
-                                                                        payload[0]
-                                                                            .payload
-                                                                            .minute
-                                                                    }
-                                                                </div>
-                                                                <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-2 rounded-full bg-emerald-500" />
-                                                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                        Auth:
-                                                                    </span>
-                                                                    <span className="text-[10px] font-bold text-foreground">
-                                                                        {formatCompactNumber(
-                                                                            payload[0]
-                                                                                .payload
-                                                                                .authed,
-                                                                        )}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-2 rounded-full bg-orange-500" />
-                                                                    <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                        Guest:
-                                                                    </span>
-                                                                    <span className="text-[10px] font-bold text-foreground">
-                                                                        {formatCompactNumber(
-                                                                            payload[0]
-                                                                                .payload
-                                                                                .guest,
-                                                                        )}
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    }
-
-                                                    return null;
-                                                }}
-                                            />
-                                            <Bar
-                                                dataKey="authed"
-                                                stackId="requests"
-                                                fill="#10b981"
-                                            />
-                                            <Bar
-                                                dataKey="guest"
-                                                stackId="requests"
-                                                fill="#f59e0b"
-                                                radius={[1, 1, 0, 0]}
-                                            />
-                                        </BarChart>
-                                    </ResponsiveContainer>
+                                <div className="h-[190px] w-full">
+                                    <ActivityChart
+                                        metric="audience"
+                                        rows={timeSeries}
+                                        title="No requests recorded"
+                                        current={total_requests}
+                                    />
                                 </div>
                             </Card>
                         </div>

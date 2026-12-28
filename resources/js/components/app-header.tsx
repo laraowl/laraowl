@@ -50,7 +50,7 @@ const rightNavItems: NavItem[] = [
     },
     {
         title: 'Documentation',
-        href: 'https://laravel.com/docs/starter-kits#react',
+        href: 'https://docs.laraowl.com/',
         icon: BookOpen,
     },
 ];

@@ -16,7 +16,7 @@ class ProjectFactory extends Factory
         return [
             'team_id' => Team::factory(),
             'name' => $this->faker->company(),
-            'slug' => fn (array $attributes) => Str::slug($attributes['name']),
+            'slug' => fn (array $attributes) => Str::slug($attributes['name']).'-'.Str::lower(Str::random(8)),
             'api_token' => Str::random(64),
             'url' => $this->faker->url(),
             'uptime_monitoring_enabled' => true,

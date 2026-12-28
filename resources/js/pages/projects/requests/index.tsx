@@ -8,15 +8,8 @@ import {
     ChevronsUpDown,
     Globe,
 } from 'lucide-react';
-import {
-    BarChart,
-    Bar,
-    ResponsiveContainer,
-    AreaChart,
-    Area,
-    Tooltip,
-    XAxis,
-} from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
 import { EmptyState } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { Card, CardContent } from '@/components/ui/card';
@@ -39,6 +32,7 @@ export default function RequestsIndex({
     timeSeries,
     stats,
     overview,
+    latency,
     period,
     from,
     to,
@@ -49,6 +43,7 @@ export default function RequestsIndex({
     timeSeries: any;
     stats: any;
     overview: any;
+    latency: Record<string, number>;
     period?: string | null;
     from?: string | null;
     to?: string | null;
@@ -130,7 +125,7 @@ export default function RequestsIndex({
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                     <Card className="group overflow-hidden border-border bg-card shadow-2xl">
                         <CardContent className="p-6">
-                            <div className="mb-6 flex items-start justify-between">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                 <div>
                                     <div className="mb-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
                                         Requests
@@ -139,128 +134,25 @@ export default function RequestsIndex({
                                         {formatCompactNumber(stats.requests)}
                                     </div>
                                 </div>
-                                <div className="flex gap-4 text-[10px] font-bold tracking-tighter uppercase">
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-white/40"></span>{' '}
-                                        1/2/3xx{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(
-                                                overview?.ok || 0,
-                                            )}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-orange-500"></span>{' '}
-                                        4xx{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(
-                                                overview?.client_error || 0,
-                                            )}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-red-600"></span>{' '}
-                                        5xx{' '}
-                                        <span className="ml-1 text-foreground">
-                                            {formatCompactNumber(
-                                                overview?.server_error || 0,
-                                            )}
-                                        </span>
-                                    </div>
-                                </div>
                             </div>
-                            <div className="h-[150px] w-full">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <BarChart data={timeSeries}>
-                                        <XAxis dataKey="minute" hide />
-                                        <Tooltip
-                                            content={({ active, payload }) => {
-                                                if (
-                                                    active &&
-                                                    payload &&
-                                                    payload.length
-                                                ) {
-                                                    return (
-                                                        <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                            <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                {
-                                                                    payload[0]
-                                                                        .payload
-                                                                        .minute
-                                                                }
-                                                            </div>
-                                                            <div className="grid gap-1">
-                                                                {payload.map(
-                                                                    (
-                                                                        entry: any,
-                                                                        index: number,
-                                                                    ) => (
-                                                                        <div
-                                                                            key={
-                                                                                index
-                                                                            }
-                                                                            className="flex items-center gap-2"
-                                                                        >
-                                                                            <div
-                                                                                className="h-2 w-2 rounded-full"
-                                                                                style={{
-                                                                                    backgroundColor:
-                                                                                        entry.color,
-                                                                                }}
-                                                                            />
-                                                                            <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                                {
-                                                                                    entry.name
-                                                                                }
-
-                                                                                :
-                                                                            </span>
-                                                                            <span className="text-[10px] font-bold text-foreground">
-                                                                                {formatCompactNumber(
-                                                                                    entry.value,
-                                                                                )}
-                                                                            </span>
-                                                                        </div>
-                                                                    ),
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return null;
-                                            }}
-                                        />
-                                        <Bar
-                                            dataKey="ok"
-                                            name="1/2/3xx"
-                                            fill="rgba(255,255,255,0.4)"
-                                            radius={[2, 2, 0, 0]}
-                                            stackId="a"
-                                        />
-                                        <Bar
-                                            dataKey="client_error"
-                                            name="4xx"
-                                            fill="#f97316"
-                                            radius={[2, 2, 0, 0]}
-                                            stackId="a"
-                                        />
-                                        <Bar
-                                            dataKey="server_error"
-                                            name="5xx"
-                                            fill="#ef4444"
-                                            radius={[2, 2, 0, 0]}
-                                            stackId="a"
-                                        />
-                                    </BarChart>
-                                </ResponsiveContainer>
+                            <div className="h-[190px] w-full">
+                                <ActivityChart
+                                    metric="http"
+                                    rows={timeSeries}
+                                    title="No requests recorded"
+                                    current={
+                                        overview.ok +
+                                        overview.client_error +
+                                        overview.server_error
+                                    }
+                                />
                             </div>
                         </CardContent>
                     </Card>
 
                     <Card className="group overflow-hidden border-border bg-card shadow-2xl">
                         <CardContent className="p-6">
-                            <div className="mb-6 flex items-start justify-between">
+                            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                                 <div>
                                     <div className="mb-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
                                         Duration
@@ -296,76 +188,26 @@ export default function RequestsIndex({
                                     </div>
                                 </div>
                             </div>
-                            <div className="h-[150px] w-full">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <AreaChart data={timeSeries}>
-                                        <defs>
-                                            <linearGradient
-                                                id="colorAvg"
-                                                x1="0"
-                                                y1="0"
-                                                x2="0"
-                                                y2="1"
-                                            >
-                                                <stop
-                                                    offset="5%"
-                                                    stopColor="#3b82f6"
-                                                    stopOpacity={0.3}
-                                                />
-                                                <stop
-                                                    offset="95%"
-                                                    stopColor="#3b82f6"
-                                                    stopOpacity={0}
-                                                />
-                                            </linearGradient>
-                                        </defs>
-                                        <XAxis dataKey="minute" hide />
-                                        <Tooltip
-                                            content={({ active, payload }) => {
-                                                if (
-                                                    active &&
-                                                    payload &&
-                                                    payload.length
-                                                ) {
-                                                    return (
-                                                        <div className="rounded-lg border border-border bg-background/95 p-2 shadow-xl backdrop-blur-sm">
-                                                            <div className="mb-1.5 border-b border-border/50 pb-1 text-[9px] font-bold tracking-tight text-muted-foreground uppercase">
-                                                                {
-                                                                    payload[0]
-                                                                        .payload
-                                                                        .minute
-                                                                }
-                                                            </div>
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="h-2 w-2 rounded-full bg-blue-500" />
-                                                                <span className="text-[10px] font-medium text-muted-foreground uppercase">
-                                                                    Avg:
-                                                                </span>
-                                                                <span className="text-[10px] font-bold text-foreground">
-                                                                    {formatMicroSeconds(
-                                                                        payload[0]
-                                                                            .value,
-                                                                    )}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return null;
-                                            }}
-                                        />
-                                        <Area
-                                            type="monotone"
-                                            dataKey="avg_duration"
-                                            name="Avg Duration"
-                                            stroke="#3b82f6"
-                                            fillOpacity={1}
-                                            fill="url(#colorAvg)"
-                                            strokeWidth={2}
-                                        />
-                                    </AreaChart>
-                                </ResponsiveContainer>
+                            <div className="flex h-[166px] w-full flex-col">
+                                <div
+                                    className="flex flex-wrap gap-x-3 text-xs text-muted-foreground"
+                                    title="Estimated from duration buckets"
+                                >
+                                    {Object.entries(latency).map(([k, v]) => (
+                                        <span key={k}>
+                                            {k.toUpperCase()} ≈{' '}
+                                            {formatMicroSeconds(v)}
+                                        </span>
+                                    ))}
+                                </div>
+                                <div className="min-h-0 flex-1">
+                                    <ActivityChart
+                                        metric="duration"
+                                        rows={timeSeries}
+                                        title="No duration measurements"
+                                        current={overview.avg_duration / 1000}
+                                    />
+                                </div>
                             </div>
                         </CardContent>
                     </Card>
@@ -553,7 +395,7 @@ export default function RequestsIndex({
                             <div className="p-12">
                                 <EmptyState
                                     title="No Requests Tracked"
-                                    description="We haven't captured any requests for this project yet. Make sure your application is sending data to Laraowl."
+                                    description="No requests in this time range. Try a wider period or check your SDK connection."
                                     icon={Activity}
                                 />
                             </div>
