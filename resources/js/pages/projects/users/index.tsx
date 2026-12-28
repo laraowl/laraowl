@@ -15,6 +15,7 @@ import {
 import { useLiveReload } from '@/hooks/use-live-reload';
 import AppLayout from '@/layouts/app-layout';
 import { monitoringQuery } from '@/lib/monitoring-query';
+import { userMetadata } from '@/lib/user-metadata';
 import { formatCompactNumber } from '@/lib/utils';
 import { show as showUser } from '@/routes/users';
 
@@ -319,10 +320,11 @@ export default function UsersIndex({
                                                                     }
                                                                 </span>
                                                                 <span className="font-mono text-[10px] text-muted-foreground">
-                                                                    {u.user_email ||
-                                                                        (u.user_name !==
-                                                                            u.user_id &&
-                                                                            `ID: ${u.user_id}`)}
+                                                                    {userMetadata(
+                                                                        u.user_name,
+                                                                        u.user_email,
+                                                                        u.user_id,
+                                                                    )}
                                                                 </span>
                                                             </div>
                                                         </div>

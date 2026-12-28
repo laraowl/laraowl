@@ -91,3 +91,21 @@ test('profile lookup breaks timestamp ties by id within the current project', fu
 
     expect(app(RecordService::class)->getUserStats($project, '24h')['users']->items()[0]->user_name)->toBe('Current');
 });
+
+test('user profiles respect the latest SDK fields and keep the supplied identifier', function () {
+    $project = Project::factory()->create();
+    $service = app(RecordService::class);
+    $ingest = app(IngestService::class);
+    $ingest->ingest($project, [
+        ['t' => 'user', 'id' => 'account-42', 'name' => 'Ada', 'email' => 'ada@example.test'],
+        ['t' => 'request', 'user' => 'account-42', 'status_code' => 200],
+    ]);
+    $profile = fn () => $service->getUserStats($project, '24h')['users']->items()[0];
+    expect($profile()->user_email)->toBe('ada@example.test')
+        ->and($profile()->user_name)->toBe('Ada')
+        ->and($profile()->user_id)->toBe('account-42');
+
+    $ingest->ingest($project, [['t' => 'user', 'id' => 'account-42']]);
+    expect($profile()->user_name)->toBe('account-42')
+        ->and($profile()->user_email)->toBe('');
+});

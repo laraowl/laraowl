@@ -24,6 +24,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useLiveReload } from '@/hooks/use-live-reload';
 import AppLayout from '@/layouts/app-layout';
 import { appendMonitoringQuery } from '@/lib/monitoring-query';
+import { userMetadata } from '@/lib/user-metadata';
 import { formatMicroSeconds, formatCompactNumber } from '@/lib/utils';
 
 type DashboardUser = {
@@ -43,7 +44,7 @@ function UserIdentity({
     const name = String(
         user.user_identifier || id || user.user_email || 'Guest',
     );
-    const detail = user.user_email || (id && id !== name ? 'ID: ' + id : '');
+    const detail = userMetadata(name, user.user_email, id);
     const label =
         name === id && id.length > 18
             ? id.slice(0, 6) + '…' + id.slice(-4)
@@ -122,12 +123,6 @@ export default function Dashboard({
             <Head title={`Dashboard - ${currentProject?.name}`} />
 
             <div className="animate-in space-y-12 duration-700 fade-in">
-                <Link
-                    href={`/${teamSlug}/${projectSlug}/insights`}
-                    className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
-                >
-                    Insights <ArrowUpRight className="size-4" />
-                </Link>
                 {/* Section: Health & Setup */}
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                     {/* Uptime Status */}

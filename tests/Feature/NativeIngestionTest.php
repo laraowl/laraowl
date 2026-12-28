@@ -3,6 +3,7 @@
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\User;
+use App\Support\TelemetryPrivacy;
 
 test('both native routes retain single, list and wrapped submissions', function (string $endpoint, bool $wrapped, bool $list) {
     $project = Project::factory()->create();
@@ -73,4 +74,32 @@ test('an invalid heartbeat body returns JSON even without an Accept header', fun
         ->assertUnprocessable()->assertJsonValidationErrors(['records.0.payload']);
     $this->assertDatabaseCount('heartbeats', 0);
     $this->assertDatabaseCount('ingest_receipts', 0);
+});
+
+test('native activity retains readable SDK labels and strips credentials', function () {
+    $project = Project::factory()->create();
+    $records = [
+        ['t' => 'request', 'url' => 'https://user:secret@example.test/orders/42?token=private&page=2#private', 'route_path' => '/orders/{order}'],
+        ['t' => 'outgoing-request', 'url' => 'https://api.example.test/products?signature=private'],
+        ['t' => 'query', 'sql' => "select * from orders where user = 'private' and id = ?", 'connection' => 'pgsql'],
+        ['t' => 'cache-event', 'key' => 'catalog:42', 'store' => 'redis', 'type' => 'hit'],
+        ['t' => 'cache-event', 'key' => 'session:private', 'store' => 'redis', 'type' => 'miss'],
+    ];
+    $this->withToken($project->api_token)->postJson('/api/records', array_map(fn ($r) => $r + ['v' => 1], $records))->assertOk();
+    $rows = $project->records()->orderBy('id')->get()->pluck('payload');
+    expect($rows->toJson())->not->toContain('private', 'user:secret')
+        ->and($rows[0]['url'])->toBe('https://example.test/orders/42?token=[REDACTED]&page=2')
+        ->and($rows[0]['route_path'])->toBe('/orders/{order}')
+        ->and($rows[1]['host'])->toBe('api.example.test')
+        ->and($rows[2]['sql'])->toBe('select * from orders where user = ? and id = ?')
+        ->and($rows[2]['connection'])->toBe('pgsql')
+        ->and($rows[3]['key'])->toBe('catalog:42')
+        ->and($rows[4]['key'])->toBe('[REDACTED]');
+});
+
+test('custom properties are filtered before storage', function () {
+    $props = ['currency' => 'USD', 'card_number' => 'example', 'cardCvv' => 123, 'verificationCode' => 'sample', 'otp_code' => 'sample', 'otp' => '123456', 'passphrase' => 'example', 'nested' => ['other' => 4242424242424242]];
+    $clean = (new TelemetryPrivacy)->clean([['t' => 'custom-event', 'properties' => $props]]);
+    $expected = ['currency' => 'USD', 'card_number' => '[REDACTED]', 'cardCvv' => '[REDACTED]', 'verificationCode' => '[REDACTED]', 'otp_code' => '[REDACTED]', 'otp' => '[REDACTED]', 'passphrase' => '[REDACTED]', 'nested' => ['other' => '[REDACTED]']];
+    expect($clean[0]['properties'])->toBe($expected);
 });

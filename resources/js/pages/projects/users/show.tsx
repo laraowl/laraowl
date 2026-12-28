@@ -12,6 +12,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import AppLayout from '@/layouts/app-layout';
+import { userMetadata } from '@/lib/user-metadata';
 import {
     formatMicroSeconds,
     formatCompactNumber,
@@ -39,6 +40,7 @@ export default function UserShow({
     const projectSlug =
         props.current_project?.slug || props.currentProject?.slug;
     const displayName = user_name || user_identifier || 'Unknown User';
+    const metadata = userMetadata(displayName, user_email, user_id);
     const recordHref = (record: number) =>
         showRecord.url(
             {
@@ -66,12 +68,9 @@ export default function UserShow({
                         <h1 className="text-2xl font-bold tracking-tight text-foreground">
                             {displayName}
                         </h1>
-                        <p className="mt-1 font-mono text-xs text-muted-foreground">
-                            {user_email || (user_id && `ID: ${user_id}`)}
-                        </p>
-                        {user_email && user_id && (
-                            <p className="mt-1 font-mono text-[10px] text-muted-foreground/70">
-                                ID: {user_id}
+                        {metadata && (
+                            <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+                                {metadata}
                             </p>
                         )}
                     </div>
