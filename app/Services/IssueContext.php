@@ -37,7 +37,10 @@ final class IssueContext
     {
         $since = now()->startOfDay()->subDays(13);
         $previous = $since->copy()->subDays(14);
+        // A delayed exception is evidence for the original failure, not another occurrence.
+        $failure = $issue->type === 'failure';
         $counts = $issue->records()->where('created_at', '>=', $previous)
+            ->when($failure, fn ($query) => $query->where('type', '!=', 'exception'))
             ->selectRaw('DATE(created_at) as day, count(*) as n')->groupByRaw('DATE(created_at)')->pluck('n', 'day');
         $days = [];
         for ($i = 0; $i < 14; $i++) {

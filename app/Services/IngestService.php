@@ -77,6 +77,7 @@ class IngestService
             Releases::ingest($project, $records);
             $exceptions = 0;
             $failedJobs = [];
+            $paired = FailureIssues::paired($records);
 
             foreach ($records as $index => $data) {
                 $type = $data['t'] ?? null;
@@ -84,6 +85,9 @@ class IngestService
                     continue;
                 }
 
+                $terminal = FailureIssues::terminal($data);
+                $expected = ($terminal || $type === 'exception') && FailureIssues::expected($project, $data);
+                $failure = $terminal && ! $expected;
                 [$group, $root] = $type === 'exception' ? $this->exceptionKeys($data) : [null, null];
                 $record = new Record([
                     'project_id' => $project->id,
@@ -113,7 +117,7 @@ class IngestService
                     'created_at' => $seenAt,
                 ];
 
-                if ($type === 'job-attempt' && ($data['status'] ?? null) === 'failed') {
+                if ($type === 'job-attempt' && $failure) {
                     $key = json_encode([$record->environment_name, is_string($data['name'] ?? null) ? mb_substr($data['name'], 0, 150) : null]);
                     $failedJobs[$key] ??= [$record, 0];
                     $failedJobs[$key][1]++;
@@ -122,7 +126,7 @@ class IngestService
                 $finding = $findings[$index] ?? null;
 
                 // Keep insertion order and obtain IDs for records with side effects.
-                if (! $threshold && $finding === null && ! in_array($type, ['exception', 'security-audit', 'heartbeat'], true)) {
+                if (! $failure && ! $threshold && $finding === null && ! in_array($type, ['exception', 'security-audit', 'heartbeat'], true)) {
                     $attributes = $record->getAttributes();
                     $pending[] = $attributes;
                     $bytes += strlen($attributes['payload']);
@@ -136,9 +140,11 @@ class IngestService
                 $flush();
                 $record->save();
 
-                if ($type === 'exception') {
+                if ($type === 'exception' && ! $expected) {
                     $exceptions++;
-                    $this->handleException($project, $record, $group, $root);
+                }
+                if (($type === 'exception' && ! $expected) || ($failure && $finding === null && ! isset($paired[$index]))) {
+                    FailureIssues::record($project, $record, $group, $root, $this->handleException(...));
                 }
 
                 if ($finding !== null) {
@@ -167,7 +173,7 @@ class IngestService
                     }
                 }
 
-                if ($threshold && $finding === null) {
+                if ($threshold && $finding === null && ! $terminal) {
                     $this->handleSlowPerformance($project, $record, $threshold);
                 }
             }
@@ -284,7 +290,7 @@ class IngestService
         return ExceptionIdentity::keys($data);
     }
 
-    protected function handleException(Project $project, Record $record, string $group, ?string $root): void
+    protected function handleException(Project $project, Record $record, string $group, ?string $root): \App\Models\Issue
     {
         $issue = app(IssueImpact::class)->record($project, $record, $group, $root,
             'exception', $record->payload['class'], (string) $record->payload['message']);
@@ -292,6 +298,8 @@ class IngestService
         if ($record->release_name && $issue->status === 'open') {
             $this->alertService->deployment($issue, $record->release_name);
         }
+
+        return $issue;
     }
 
     /**

@@ -34,8 +34,11 @@ export default function IssueShow({
     const security = issue.type === 'security';
     const latestRecord = issue.records?.[0] || null;
     const payload = latestRecord?.payload || {};
+    const exception =
+        issue.type === 'exception' ||
+        (issue.type === 'failure' && latestRecord?.type === 'exception');
     const hints =
-        issue.type === 'exception'
+        exception
             ? possibleCause(
                   payload.class || issue.title || '',
                   diagnostics.events,
@@ -115,7 +118,7 @@ export default function IssueShow({
                         related={related}
                         recordedAt={latestRecord?.created_at}
                         payload={payload}
-                        exception={issue.type === 'exception'}
+                        exception={exception}
                         feedback={
                             security &&
                             canManageSecurity &&

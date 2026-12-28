@@ -81,4 +81,29 @@ Artisan::command('laraowl:backfill-traces {project} {--after=0} {--limit=500}', 
 
 Schedule::call(fn () => app(FlowLedger::class)->scan())->name('flow-deadlines')->everyMinute()->withoutOverlapping(5);
 
+Schedule::call(fn () => DB::table('failure_links')->where('created_at', '<', now()->subDay())->delete())
+    ->name('prune-failure-links')->hourly()->withoutOverlapping(10);
+
 Schedule::call([\App\Services\SecurityWindows::class, 'prune'])->name('prune-security-windows')->everyFiveMinutes()->withoutOverlapping(10);
+
+Artisan::command('laraowl:expected-failure {project} {type} {name} {--remove}', function () {
+    $type = $this->argument('type');
+    $name = $this->argument('name');
+    $id = $this->argument('project');
+    if (! ctype_digit($id) || ! in_array($type, ['request', 'exception', 'job-attempt', 'scheduled-task', 'command'], true)
+        || ! preg_match('~^[a-zA-Z0-9_.:\\\\-]{1,255}'.($type === 'request' ? '@5[0-9]{2}' : '').'$~D', $name)) {
+        $this->error('Use a numeric project ID and an exact identifier. Requests require route_name@5xx, e.g. orders.create@503.');
+
+        return 1;
+    }
+    DB::transaction(function () use ($id, $type, $name) {
+        $project = \App\Models\Project::query()->lockForUpdate()->findOrFail($id);
+        $settings = $project->settings ?? [];
+        $items = $settings['expected_failures'][$type] ?? [];
+        $settings['expected_failures'][$type] = array_values($this->option('remove')
+            ? array_diff($items, [$name])
+            : array_unique([...$items, $name]));
+        $project->update(['settings' => $settings]);
+    }, 3);
+    $this->info('Updated expected failures for project '.$id.'.');
+})->purpose('Exclude a matching failure from new issues while retaining telemetry');
