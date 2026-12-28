@@ -7,6 +7,26 @@ import { bunny } from 'laravel-vite-plugin/fonts';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+    build: {
+        rolldownOptions: {
+            output: {
+                codeSplitting: {
+                    groups: [
+                        {
+                            name: 'react-runtime',
+                            test: /node_modules\/(react|react-dom|scheduler)\//,
+                            priority: 20,
+                        },
+                        {
+                            name: 'inertia',
+                            test: /node_modules\/@inertiajs\//,
+                            priority: 10,
+                        },
+                    ],
+                },
+            },
+        },
+    },
     plugins: [
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],

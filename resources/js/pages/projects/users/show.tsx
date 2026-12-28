@@ -1,5 +1,6 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { User, Search, ArrowUpRight, Activity } from 'lucide-react';
+import { useState } from 'react';
 import { Pagination } from '@/components/pagination';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -11,6 +12,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { UserJourney } from '@/components/user-journey';
 import AppLayout from '@/layouts/app-layout';
 import { userMetadata } from '@/lib/user-metadata';
 import {
@@ -39,6 +41,21 @@ export default function UserShow({
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const projectSlug =
         props.current_project?.slug || props.currentProject?.slug;
+    const [filter, setFilter] = useState('');
+    const matched = records.data.filter((r: any) =>
+        [
+            r.type,
+            r.payload?.method,
+            r.payload?.url,
+            r.payload?.route_path,
+            r.payload?.name,
+            r.payload?.status_code,
+        ].some((v) =>
+            String(v ?? '')
+                .toLowerCase()
+                .includes(filter.toLowerCase()),
+        ),
+    );
     const displayName = user_name || user_identifier || 'Unknown User';
     const metadata = userMetadata(displayName, user_email, user_id);
     const recordHref = (record: number) =>
@@ -127,48 +144,52 @@ export default function UserShow({
                                     {formatCompactNumber(stats.total)}
                                 </div>
                                 <div className="mt-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                                    Total Hits
+                                    Events
                                 </div>
                             </div>
                             <div className="text-center">
                                 <div className="text-3xl font-bold text-emerald-500">
                                     {formatCompactNumber(
-                                        stats.ok_count || stats.total,
+                                        Number(stats.requests || 0),
                                     )}
                                 </div>
                                 <div className="mt-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                                    Successful
+                                    Requests
                                 </div>
                             </div>
                             <div className="text-center">
                                 <div className="text-3xl font-bold text-red-500">
                                     {formatCompactNumber(
-                                        stats.error_count || 0,
+                                        Number(stats.exceptions || 0),
                                     )}
                                 </div>
                                 <div className="mt-1 text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
-                                    Errors
+                                    Exceptions
                                 </div>
                             </div>
                         </div>
                     </Card>
                 </div>
 
+                <UserJourney rows={matched} href={recordHref} />
                 {/* Table Section */}
                 <div className="space-y-4">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2 font-bold text-foreground">
                             <Activity className="h-4 w-4 text-muted-foreground" />
                             <span>
-                                {formatCompactNumber(records.total)} Latest
-                                Requests
+                                {formatCompactNumber(records.total)} activity
+                                events
                             </span>
                         </div>
-                        <div className="relative w-64">
+                        <div className="relative w-40 max-w-full sm:w-64">
                             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                             <input
                                 className="w-full rounded-md border border-border bg-muted py-1.5 pl-8 text-sm focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                                placeholder="Search activity"
+                                aria-label="Filter activity on this page"
+                                placeholder="Filter this page"
+                                value={filter}
+                                onChange={(e) => setFilter(e.target.value)}
                             />
                         </div>
                     </div>
@@ -188,7 +209,7 @@ export default function UserShow({
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {records.data.map((record: any) => (
+                                {matched.map((record: any) => (
                                     <TableRow
                                         key={record.id}
                                         className="group border-border transition-colors hover:bg-muted/30"
@@ -216,13 +237,16 @@ export default function UserShow({
                                                 className="block max-w-xs truncate font-mono text-xs text-muted-foreground"
                                                 title={formatValue(
                                                     record.payload.url ||
+                                                        record.payload
+                                                            .route_path ||
+                                                        record.payload.path ||
                                                         record.payload.name,
                                                 )}
                                             >
                                                 {record.type === 'request'
-                                                    ? record.payload
+                                                    ? record.payload.url ||
+                                                      record.payload
                                                           .route_path ||
-                                                      record.payload.url ||
                                                       record.payload.path
                                                     : formatValue(
                                                           record.payload.name ||
