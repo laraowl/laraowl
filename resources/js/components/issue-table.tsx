@@ -2,11 +2,14 @@ import { Link, usePage, router } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import {
     BarChart2,
+    ShieldAlert,
     ChevronDown,
     ArrowUpDown,
     User as UserIcon,
     Check,
+    Minus,
 } from 'lucide-react';
+import { Checkbox } from 'radix-ui';
 import { Pagination } from '@/components/pagination';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -34,13 +37,50 @@ import {
 import { appendMonitoringQuery } from '@/lib/monitoring-query';
 import { formatCompactNumber } from '@/lib/utils';
 
+function IssueCheckbox({
+    label,
+    checked,
+    disabled,
+    onChange,
+}: {
+    label: string;
+    checked: boolean | 'indeterminate';
+    disabled: boolean;
+    onChange: () => void;
+}) {
+    return (
+        <Checkbox.Root
+            aria-label={label}
+            checked={checked}
+            disabled={disabled}
+            onCheckedChange={onChange}
+            className="relative grid size-4 cursor-pointer place-items-center rounded-[5px] border border-foreground/35 bg-background/40 text-primary-foreground shadow-xs transition-colors outline-none after:absolute after:-inset-2 hover:border-foreground/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-60 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary"
+        >
+            <Checkbox.Indicator>
+                {checked === 'indeterminate' ? (
+                    <Minus aria-hidden className="size-3" strokeWidth={3} />
+                ) : (
+                    <Check aria-hidden className="size-3" strokeWidth={3} />
+                )}
+            </Checkbox.Indicator>
+        </Checkbox.Root>
+    );
+}
+
 export function IssueTable({
     issues,
     team_members = [],
+    selection,
     baseUrl = 'issues',
 }: {
     issues: any;
     team_members?: any[];
+    selection?: {
+        busy: boolean;
+        togglePage: () => void;
+        numbers: number[];
+        toggle: (n: number) => void;
+    };
     baseUrl?: string;
 }) {
     const { props }: any = usePage();
@@ -83,7 +123,30 @@ export function IssueTable({
             <Table>
                 <TableHeader className="border-b border-border bg-muted/30">
                     <TableRow className="border-none hover:bg-transparent">
-                        <TableHead className="hidden w-20 pl-6 md:table-cell">
+                        {selection && (
+                            <TableHead scope="col" className="w-12 ps-5">
+                                <IssueCheckbox
+                                    label="Select all issues on this page"
+                                    checked={
+                                        selection.numbers.length === 0
+                                            ? false
+                                            : selection.numbers.length ===
+                                                data.length
+                                              ? true
+                                              : 'indeterminate'
+                                    }
+                                    disabled={selection.busy}
+                                    onChange={selection.togglePage}
+                                />
+                            </TableHead>
+                        )}
+                        <TableHead
+                            className={
+                                selection
+                                    ? 'hidden w-16 md:table-cell'
+                                    : 'hidden w-20 pl-6 md:table-cell'
+                            }
+                        >
                             <div className="flex cursor-pointer items-center gap-1 transition-colors hover:text-foreground">
                                 ID <ArrowUpDown className="h-3 w-3" />
                             </div>
@@ -123,9 +186,35 @@ export function IssueTable({
                     {data.map((issue: any) => (
                         <TableRow
                             key={issue.issue_number}
-                            className="group h-16 border-border transition-colors hover:bg-muted/30"
+                            data-state={
+                                selection?.numbers.includes(issue.issue_number)
+                                    ? 'selected'
+                                    : undefined
+                            }
+                            className="group h-16 border-border transition-colors hover:bg-muted/30 data-[state=selected]:bg-primary/[0.055] data-[state=selected]:hover:bg-primary/[0.08]"
                         >
-                            <TableCell className="hidden pl-6 font-mono text-xs text-muted-foreground md:table-cell">
+                            {selection && (
+                                <TableCell className="w-12 ps-5">
+                                    <IssueCheckbox
+                                        label={
+                                            'Select issue ' + issue.issue_number
+                                        }
+                                        checked={selection.numbers.includes(
+                                            issue.issue_number,
+                                        )}
+                                        disabled={selection.busy}
+                                        onChange={() =>
+                                            selection.toggle(issue.issue_number)
+                                        }
+                                    />
+                                </TableCell>
+                            )}
+                            <TableCell
+                                className={
+                                    'hidden font-mono text-xs text-muted-foreground md:table-cell' +
+                                    (selection ? '' : ' pl-6')
+                                }
+                            >
                                 #{issue.issue_number}
                             </TableCell>
                             <TableCell>
@@ -187,6 +276,13 @@ export function IssueTable({
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <div className="truncate text-left text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
+                                                    {issue.type ===
+                                                        'security' && (
+                                                        <ShieldAlert
+                                                            className="mr-1.5 inline size-3.5 shrink-0 align-text-bottom text-muted-foreground"
+                                                            aria-label="Security"
+                                                        />
+                                                    )}
                                                     {issue.title}
                                                 </div>
                                             </TooltipTrigger>

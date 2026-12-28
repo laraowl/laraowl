@@ -3,7 +3,9 @@ import { Activity, Globe, ChevronDown, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { CodeBlock } from '@/components/code-block';
+import { RequestAnalysis } from '@/components/request-analysis';
 import { RuntimeBadges } from '@/components/runtime-badges';
+import { SecurityFinding } from '@/components/security-finding';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import {
@@ -184,6 +186,9 @@ export default function RecordShow({
             </div>
 
             <div className="max-w-7xl space-y-6">
+                {typeof payload._security_risk === 'string' && (
+                    <SecurityFinding payload={payload} />
+                )}
                 {/* Main Info Card */}
                 <Card className="border-border bg-card p-8 shadow-2xl">
                     <div className="space-y-6">
@@ -368,6 +373,9 @@ export default function RecordShow({
                             </div>
                         )}
 
+                        {isRequest && (
+                            <RequestAnalysis root={payload} events={local} />
+                        )}
                         <div className="pt-6">
                             <div className="mb-4 flex items-center justify-between">
                                 <h3 className="text-xs font-bold text-foreground uppercase">

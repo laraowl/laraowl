@@ -6,10 +6,12 @@ import { IssueInspector } from '@/components/issue-inspector';
 import type { IssueContext } from '@/components/issue-inspector';
 import { IssueManagement } from '@/components/issue-management';
 import type { IssueReleases } from '@/components/issue-management';
+import { possibleCause } from '@/components/monitoring-analysis';
 import { Badge } from '@/components/ui/badge';
 import AppLayout from '@/layouts/app-layout';
 
 export default function IssueShow({
+    canManageSecurity = false,
     diagnostics,
     releaseInfo,
     issue,
@@ -17,6 +19,7 @@ export default function IssueShow({
     team_members,
 }: {
     diagnostics: IssueContext;
+    canManageSecurity?: boolean;
     releaseInfo?: IssueReleases;
     issue: any;
     related?: {
@@ -28,8 +31,17 @@ export default function IssueShow({
     team_members: any;
 }) {
     const { props }: any = usePage();
+    const security = issue.type === 'security';
     const latestRecord = issue.records?.[0] || null;
     const payload = latestRecord?.payload || {};
+    const hints =
+        issue.type === 'exception'
+            ? possibleCause(
+                  payload.class || issue.title || '',
+                  diagnostics.events,
+                  related,
+              )
+            : [];
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const projectSlug =
         props.current_project?.slug || props.currentProject?.slug;
@@ -41,7 +53,14 @@ export default function IssueShow({
             <header className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <Link
-                        href={'/' + teamSlug + '/' + projectSlug + '/issues'}
+                        href={
+                            '/' +
+                            teamSlug +
+                            '/' +
+                            projectSlug +
+                            '/issues' +
+                            (security ? '?type=security' : '')
+                        }
                         className="hover:text-foreground"
                     >
                         Issues
@@ -62,18 +81,32 @@ export default function IssueShow({
                     )}
                 </div>
                 <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-                    {payload.class || issue.title}
+                    {security ? issue.title : payload.class || issue.title}
                 </h1>
                 <p className="max-w-5xl text-base leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap text-muted-foreground">
-                    {(payload.message || issue.message) === '[redacted]'
-                        ? 'Message hidden by privacy filters'
-                        : payload.message || issue.message}
+                    {security
+                        ? issue.message
+                        : (payload.message || issue.message) === '[redacted]'
+                          ? 'Message hidden by privacy filters'
+                          : payload.message || issue.message}
                 </p>
             </header>
 
             <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
                 {/* Main Content */}
                 <div className="min-w-0 space-y-5 lg:col-span-8">
+                    {hints.length > 0 && (
+                        <section className="rounded-xl border bg-card px-5 py-4 text-sm">
+                            <h2 className="font-semibold">
+                                Possible root cause
+                            </h2>
+                            <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
+                                {hints.map((h) => (
+                                    <li key={h}>{h}</li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
                     <IssueInspector
                         base={'/' + teamSlug + '/' + projectSlug}
                         diagnostics={diagnostics}
@@ -83,6 +116,20 @@ export default function IssueShow({
                         recordedAt={latestRecord?.created_at}
                         payload={payload}
                         exception={issue.type === 'exception'}
+                        feedback={
+                            security &&
+                            canManageSecurity &&
+                            issue.status === 'open'
+                                ? `/${teamSlug}/${projectSlug}/issues/${issue.issue_number}/false-positive`
+                                : undefined
+                        }
+                        requestLink={
+                            security &&
+                            latestRecord?.type === 'request' &&
+                            latestRecord.id
+                                ? `/${teamSlug}/${projectSlug}/records/${latestRecord.id}`
+                                : undefined
+                        }
                     />
                     {issue.episode_start && (
                         <section

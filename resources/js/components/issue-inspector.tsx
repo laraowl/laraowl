@@ -8,11 +8,14 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { atomDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { ActivityChart } from '@/components/activity-chart';
 import { CodeBlock } from '@/components/code-block';
 import type { CodeLanguage } from '@/components/code-block';
 import { issueReport } from '@/components/issue-report';
 import type { ReportContext } from '@/components/issue-report';
 import { RuntimeBadges } from '@/components/runtime-badges';
+import { SecurityActivity } from '@/components/security-activity';
+import { SecurityFinding } from '@/components/security-finding';
 import { runtimeDetails } from '@/lib/telemetry-details';
 
 type Frame = {
@@ -197,12 +200,16 @@ export function IssueInspector({
     diagnostics: d,
     base,
     exception,
+    feedback,
+    requestLink,
     ...reportContext
 }: ReportContext & {
     payload: Payload;
     diagnostics: IssueContext;
     base: string;
     exception: boolean;
+    feedback?: string;
+    requestLink?: string;
 }) {
     const [copied, setCopied] = useState('');
     const [expand, setExpand] = useState(false);
@@ -228,7 +235,6 @@ export function IssueInspector({
 
     const req = d.request;
     const user = p.user || req?.user;
-    const peak = Math.max(1, ...d.days.map((day) => day.count));
     const total = d.days.reduce((n, day) => n + day.count, 0);
     const copy = async () => {
         try {
@@ -243,9 +249,37 @@ export function IssueInspector({
         setTimeout(() => setCopied(''), 2500);
     };
 
+    const copyButton = (
+        <button
+            type="button"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
+            onClick={copy}
+        >
+            <Copy className="size-3.5" />
+            <span aria-live="polite">{copied || 'Copy as Markdown'}</span>
+        </button>
+    );
+
     return (
         <>
-            {exception ? (
+            {reportContext.issue.type === 'security' ? (
+                <>
+                    {!!p._security_risk && (
+                        <SecurityFinding
+                            payload={p}
+                            feedback={feedback}
+                            request={req ? undefined : requestLink}
+                        >
+                            {copyButton}
+                        </SecurityFinding>
+                    )}
+                    <SecurityActivity
+                        key={base + '/' + reportContext.issue.issue_number}
+                        base={base}
+                        number={reportContext.issue.issue_number}
+                    />
+                </>
+            ) : exception ? (
                 <section className={surface} aria-label="Latest exception">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
                         <div className="flex flex-wrap items-center gap-2">
@@ -270,16 +304,7 @@ export function IssueInspector({
                                 </span>
                             )}
                         </div>
-                        <button
-                            type="button"
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
-                            onClick={copy}
-                        >
-                            <Copy className="size-3.5" />
-                            <span aria-live="polite">
-                                {copied || 'Copy as Markdown'}
-                            </span>
-                        </button>
+                        {copyButton}
                     </div>
                     <div className={heading}>
                         <h2 className="flex items-center gap-2">
@@ -491,28 +516,13 @@ export function IssueInspector({
                         Last 14 days
                     </span>
                 </div>
-                <div className="flex h-20 items-end gap-1.5 px-5">
-                    {d.days.map((day) => (
-                        <div
-                            key={day.date}
-                            title={day.date + ' · ' + day.count}
-                            aria-label={day.date + ' · ' + day.count}
-                            className={
-                                'flex-1 rounded-t-sm ' +
-                                (day.count
-                                    ? 'bg-primary/80 hover:bg-primary'
-                                    : 'bg-muted')
-                            }
-                            style={{
-                                height:
-                                    Math.max(4, (day.count * 100) / peak) + '%',
-                            }}
-                        />
-                    ))}
-                </div>
-                <div className="flex justify-between px-5 py-3 text-xs text-muted-foreground">
-                    <span>{d.days[0]?.date}</span>
-                    <span>Today</span>
+                <div className="h-40 px-4 pb-3">
+                    <ActivityChart
+                        rows={d.days}
+                        metric="occurrences"
+                        current={total}
+                        title="No occurrences in 14 days"
+                    />
                 </div>
             </section>
         </>

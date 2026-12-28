@@ -36,7 +36,8 @@ final class IssueContext
     public static function forIssue(Project $project, Issue $issue, ?Record $record): array
     {
         $since = now()->startOfDay()->subDays(13);
-        $counts = $issue->records()->where('created_at', '>=', $since)
+        $previous = $since->copy()->subDays(14);
+        $counts = $issue->records()->where('created_at', '>=', $previous)
             ->selectRaw('DATE(created_at) as day, count(*) as n')->groupByRaw('DATE(created_at)')->pluck('n', 'day');
         $days = [];
         for ($i = 0; $i < 14; $i++) {
@@ -44,7 +45,8 @@ final class IssueContext
             $days[] = ['date' => $date, 'count' => (int) ($counts[$date] ?? 0)];
         }
 
-        $data = ['days' => $days, 'request' => null, 'events' => [], 'limited' => false];
+        $priorCount = $counts->filter(fn ($n, $date) => $date < $since->toDateString())->sum();
+        $data = ['previousCount' => (int) $priorCount, 'days' => $days, 'request' => null, 'events' => [], 'limited' => false];
         $payload = $record?->payload ?? [];
         $trace = $record?->trace_hex ?? TelemetryStore::hex($payload['trace_id'] ?? null);
         if ($trace === null) {
@@ -60,10 +62,10 @@ final class IssueContext
 
                 continue;
             }
-            if (! in_array($row->type, ['query', 'log', 'cache', 'cache-event', 'outgoing-request', 'queued-job', 'exception', 'mail', 'notification', 'custom-event'], true)) {
+            if (! in_array($row->type, ['query', 'log', 'cache', 'cache-event', 'outgoing-request', 'queued-job', 'exception', 'mail', 'notification', 'custom-event', 'security-event'], true)) {
                 continue;
             }
-            $label = $p['sql'] ?? $p['message'] ?? $p['name'] ?? $p['host'] ?? $p['key'] ?? $p['class'] ?? '';
+            $label = $p['security_event'] ?? $p['sql'] ?? $p['message'] ?? $p['name'] ?? $p['host'] ?? $p['key'] ?? $p['class'] ?? '';
             $data['events'][] = [
                 'type' => $row->type, 'time' => $p['timestamp'] ?? $row->created_at?->getTimestamp(),
                 'label' => is_string($label) ? mb_substr($label, 0, 512) : '',

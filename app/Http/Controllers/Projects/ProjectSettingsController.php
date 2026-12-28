@@ -8,6 +8,7 @@ use App\Services\AlertCenter;
 use App\Services\IngestKeys;
 use App\Services\IntegrationService;
 use App\Services\MemberMail;
+use App\Services\SecurityPolicy;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -31,6 +32,8 @@ final class ProjectSettingsController
         abort_unless($manage || ($request->query('tab') === 'alerts' && $request->query('section') === 'preferences'), 403);
         $managed = (bool) config('laraowl.managed_mail');
         $props = [
+            'canManageSecurity' => $manage,
+            'securitySettings' => $manage ? SecurityPolicy::settings($project) : null,
             'base' => route('alerts.index', ['current_team' => $current_team, 'project' => $project], false),
             'manage' => $manage, 'managed_mail' => $managed, 'smtp_ready' => $mail->ready(),
             'preferences' => fn () => $preferences->data($request, $project),

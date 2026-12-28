@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Services\MonitoringInsights;
 use App\Services\Releases;
+use App\Services\SecurityPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
@@ -28,7 +29,7 @@ final class InsightsController
         ]);
         $tab = $filters['tab'] ?? 'overview';
         $hours = (int) ($filters['hours'] ?? 24);
-        $props = ['tab' => $tab, 'hours' => $hours, 'trace' => $filters['trace'] ?? null];
+        $props = ['securitySummary' => fn () => SecurityPolicy::summary($project), 'tab' => $tab, 'hours' => $hours, 'trace' => $filters['trace'] ?? null];
         $props += ['scope' => $filters['scope'] ?? null, 'release' => $filters['release'] ?? null, 'base' => $filters['base'] ?? null];
         if ($tab === 'overview') {
             return Inertia::render('dashboard/insights', $props + [

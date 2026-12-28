@@ -30,17 +30,17 @@ class IssueService
                 return $q->where('status', 'open')->where('assigned_to', auth()->id());
             });
 
-        return $query->latest('last_seen_at')->latest('id')->paginate(20)->withQueryString()
+        return $query->latest('last_seen_at')->latest('id')->paginate(20)->appends($filters)
             ->through(fn (Issue $issue) => $issue->makeHidden('id'));
     }
 
     /**
      * Get real performance metrics for the project.
      */
-    public function getPerformanceStats(Project $project): array
+    public function getPerformanceStats(Project $project, array $filters = []): array
     {
-        $total = $project->issues()->count();
-        $resolved = $project->issues()->where('status', 'resolved')->count();
+        $total = $this->matchingIssues($project, $filters)->count();
+        $resolved = $this->matchingIssues($project, $filters)->where('status', 'resolved')->count();
         $driver = DB::connection()->getDriverName();
 
         $resolutionRate = $total > 0 ? round(($resolved / $total) * 100, 1) : 0;
@@ -50,7 +50,7 @@ class IssueService
             default => 'AVG(TIMESTAMPDIFF(SECOND, created_at, resolved_at)) as avg_time',
         };
 
-        $avgResolutionTime = $project->issues()
+        $avgResolutionTime = $this->matchingIssues($project, $filters)
             ->whereNotNull('resolved_at')
             ->select(DB::raw($avgResolutionExpression))
             ->first()
@@ -60,10 +60,10 @@ class IssueService
             'resolution_rate' => $resolutionRate,
             'avg_resolution_time' => round($avgResolutionTime / 3600, 1), // in hours
             'total_resolved' => $resolved,
-            'open_issues' => $project->issues()->where('status', 'open')->count(),
-            'daily_trend' => $project->issues()
-                ->select(DB::raw('DATE(created_at) as date'), DB::raw('count(*) as count'))
-                ->where('created_at', '>=', now()->subDays(30))
+            'open_issues' => $this->matchingIssues($project, $filters)->where('status', 'open')->count(),
+            'daily_trend' => $this->matchingIssues($project, $filters)
+                ->select(DB::raw('DATE(COALESCE(last_seen_at, created_at)) as date'), DB::raw('count(*) as count'))
+                ->orderBy('date')
                 ->groupBy('date')
                 ->get(),
         ];
@@ -150,7 +150,10 @@ class IssueService
 
     private function matchingIssues(Project $project, array $filters)
     {
-        return $project->issues()
+        $query = $project->issues();
+        return $query
+            ->when($filters['priority'] ?? null, fn ($q, $priority) => $q->where('priority', $priority))
+            ->when(($filters['type'] ?? null) === 'security', fn ($q) => $q->where('type', 'security'))
             ->when(isset($filters['search']), function ($q) use ($filters) {
                 if (preg_match('/^#([1-9][0-9]{0,17})$/', trim($filters['search']), $match)) {
                     return $q->where('issue_number', $match[1]);

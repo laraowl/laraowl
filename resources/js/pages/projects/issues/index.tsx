@@ -1,6 +1,11 @@
 ﻿import { Head, usePage, router } from '@inertiajs/react';
 import {
     Search,
+    ChevronDown,
+    CircleDashed,
+    CircleSlash,
+    X,
+    ShieldAlert,
     TrendingUp,
     CheckCircle,
     Clock,
@@ -8,17 +13,17 @@ import {
     LayoutGrid,
 } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
-import {
-    AreaChart,
-    Area,
-    XAxis,
-    YAxis,
-    Tooltip,
-    ResponsiveContainer,
-} from 'recharts';
+
+import { ActivityChart } from '@/components/activity-chart';
 import { EmptyState } from '@/components/empty-state';
 import { IssueTable } from '@/components/issue-table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    DropdownMenu,
+    DropdownMenuTrigger,
+    DropdownMenuContent,
+    DropdownMenuItem,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { useLiveReload } from '@/hooks/use-live-reload';
 import AppLayout from '@/layouts/app-layout';
@@ -49,15 +54,47 @@ export default function Issues({
     const [view, setView] = useState('exceptions'); // 'exceptions' or 'performance'
 
     const data = issues.data || [];
+    const scope = usePage().url;
+    const [selection, setSelection] = useState<{
+        scope: string;
+        ids: number[];
+    }>({ scope, ids: [] });
+    const chosen = scope === selection.scope ? selection.ids : [];
+    const choose = (ids: number[]) => setSelection({ scope, ids });
+    const [busy, setBusy] = useState(false);
+
+    const numbers = chosen.filter((n) =>
+        data.some((i: any) => i.issue_number === n),
+    );
+    const apply = (status: string) => {
+        if (
+            !numbers.length ||
+            busy ||
+            !window.confirm(
+                'Set ' + numbers.length + ' selected issues to ' + status + '?',
+            )
+        ) {
+            return;
+        }
+
+        setBusy(true);
+        router.patch(
+            '/' + teamSlug + '/' + projectSlug + '/issues/bulk-status',
+            { numbers, status },
+            {
+                preserveScroll: true,
+                onSuccess: () => choose([]),
+                onFinish: () => setBusy(false),
+            },
+        );
+    };
+    const security = filters.type === 'security';
 
     const updateFilter = useCallback(
         (newFilters: any) => {
             router.get(
                 `/${teamSlug}/${projectSlug}/issues`,
                 {
-                    period: props.period,
-                    from: props.from,
-                    to: props.to,
                     ...filters,
                     ...newFilters,
                 },
@@ -67,7 +104,7 @@ export default function Issues({
                 },
             );
         },
-        [teamSlug, projectSlug, filters, props.period, props.from, props.to],
+        [teamSlug, projectSlug, filters],
     );
 
     useEffect(() => {
@@ -85,7 +122,7 @@ export default function Issues({
             <Head title="Issues" />
 
             <div className="mb-6 space-y-4">
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                     <div className="scrollbar-hide flex w-fit max-w-full items-center gap-2 overflow-x-auto rounded-lg border border-border bg-muted p-1">
                         <button
                             onClick={() => setView('exceptions')}
@@ -102,15 +139,55 @@ export default function Issues({
                     </div>
 
                     {view === 'exceptions' && (
-                        <div className="relative w-full sm:w-64">
-                            <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                            <Input
-                                maxLength={250}
-                                placeholder="Search issues..."
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                className="h-9 w-full border-input bg-muted pl-10 text-sm text-foreground focus-visible:ring-primary"
-                            />
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <select
+                                className="rounded-md border bg-background px-2 py-1 text-xs"
+                                aria-label="Filter priority"
+                                value={filters.priority || ''}
+                                onChange={(e) =>
+                                    updateFilter({
+                                        priority: e.target.value || undefined,
+                                    })
+                                }
+                            >
+                                <option value="">All priorities</option>
+                                {[
+                                    'critical',
+                                    'high',
+                                    'medium',
+                                    'low',
+                                    'none',
+                                ].map((level) => (
+                                    <option key={level}>{level}</option>
+                                ))}
+                            </select>
+                            <button
+                                type="button"
+                                aria-pressed={security}
+                                onClick={() =>
+                                    updateFilter({
+                                        type: security ? undefined : 'security',
+                                    })
+                                }
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted aria-pressed:border-primary/50 aria-pressed:bg-primary/10 aria-pressed:text-foreground"
+                            >
+                                <ShieldAlert className="size-3.5" />
+                                Security
+                            </button>
+                            <div className="relative min-w-0 min-w-36 flex-1 lg:w-52 lg:flex-none">
+                                <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    maxLength={250}
+                                    placeholder={
+                                        security
+                                            ? 'Search security issues…'
+                                            : 'Search issues...'
+                                    }
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                    className="h-9 w-full border-input bg-muted pl-10 text-sm text-foreground focus-visible:ring-primary"
+                                />
+                            </div>
                         </div>
                     )}
                 </div>
@@ -154,10 +231,109 @@ export default function Issues({
                 {view === 'exceptions' ? (
                     <div className="overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
                         {data.length > 0 ? (
-                            <IssueTable
-                                issues={issues}
-                                team_members={team_members}
-                            />
+                            <>
+                                {props.canBulkEdit && numbers.length > 0 && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-2 text-xs font-medium">
+                                        <div className="flex items-center gap-2">
+                                            <span
+                                                role="status"
+                                                className="flex items-center gap-2"
+                                            >
+                                                <span className="min-w-6 rounded-md bg-primary px-1.5 py-1 text-center text-primary-foreground tabular-nums">
+                                                    {numbers.length}
+                                                </span>
+                                                selected
+                                            </span>
+                                            <button
+                                                type="button"
+                                                aria-label="Clear selection"
+                                                title="Clear selection"
+                                                disabled={busy}
+                                                onClick={() => choose([])}
+                                                className="grid size-7 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                            >
+                                                <X className="size-3.5" />
+                                            </button>
+                                        </div>
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger asChild>
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background/60 px-3 shadow-xs transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                                                >
+                                                    {busy
+                                                        ? 'Updating…'
+                                                        : 'Change status'}
+                                                    <ChevronDown className="size-3.5 text-muted-foreground" />
+                                                </button>
+                                            </DropdownMenuTrigger>
+                                            <DropdownMenuContent
+                                                align="end"
+                                                className="w-40"
+                                            >
+                                                <DropdownMenuItem
+                                                    onSelect={() =>
+                                                        apply('resolved')
+                                                    }
+                                                >
+                                                    <CheckCircle className="size-4 text-emerald-500" />
+                                                    Resolve
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem
+                                                    onSelect={() =>
+                                                        apply('ignored')
+                                                    }
+                                                >
+                                                    <CircleSlash className="size-4" />
+                                                    Ignore
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem
+                                                    onSelect={() =>
+                                                        apply('open')
+                                                    }
+                                                >
+                                                    <CircleDashed className="size-4" />
+                                                    Set open
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    </div>
+                                )}
+                                <IssueTable
+                                    selection={
+                                        props.canBulkEdit
+                                            ? {
+                                                  numbers,
+                                                  busy,
+                                                  togglePage: () =>
+                                                      choose(
+                                                          numbers.length ===
+                                                              data.length
+                                                              ? []
+                                                              : data.map(
+                                                                    (issue: {
+                                                                        issue_number: number;
+                                                                    }) =>
+                                                                        issue.issue_number,
+                                                                ),
+                                                      ),
+                                                  toggle: (n: number) =>
+                                                      choose(
+                                                          numbers.includes(n)
+                                                              ? numbers.filter(
+                                                                    (x) =>
+                                                                        x !== n,
+                                                                )
+                                                              : [...numbers, n],
+                                                      ),
+                                              }
+                                            : undefined
+                                    }
+                                    issues={issues}
+                                    team_members={team_members}
+                                />
+                            </>
                         ) : (
                             <div className="p-12">
                                 <EmptyState
@@ -178,7 +354,9 @@ export default function Issues({
                                                 : 'Switch to All to see issues in every status.'
                                             : filters.search
                                               ? 'Try a different message or issue number.'
-                                              : 'No issues have been recorded for this project.'
+                                              : security
+                                                ? 'No security issues in this view.'
+                                                : 'No issues have been recorded for this project.'
                                     }
                                     icon={LayoutGrid}
                                 />
@@ -195,6 +373,17 @@ export default function Issues({
                                                 View all {counts.all} issues
                                             </button>
                                         )}
+                                    {security && (
+                                        <button
+                                            onClick={() =>
+                                                updateFilter({
+                                                    type: undefined,
+                                                })
+                                            }
+                                        >
+                                            Show all types
+                                        </button>
+                                    )}
                                     {filters.search && (
                                         <button
                                             onClick={() => {
@@ -289,62 +478,16 @@ export default function Issues({
                             <CardHeader className="p-6 pb-0">
                                 <CardTitle className="flex items-center gap-2 text-sm font-bold tracking-widest text-foreground uppercase">
                                     <TrendingUp className="h-4 w-4 text-muted-foreground" />
-                                    Issue Trends (30 Days)
+                                    Issues by last seen date · all time
                                 </CardTitle>
                             </CardHeader>
                             <CardContent className="p-0">
                                 <div className="mt-6 h-[300px] w-full px-4">
-                                    <ResponsiveContainer
-                                        width="100%"
-                                        height="100%"
-                                    >
-                                        <AreaChart
-                                            data={performance.daily_trend}
-                                        >
-                                            <defs>
-                                                <linearGradient
-                                                    id="colorCount"
-                                                    x1="0"
-                                                    y1="0"
-                                                    x2="0"
-                                                    y2="1"
-                                                >
-                                                    <stop
-                                                        offset="5%"
-                                                        stopColor="#3b82f6"
-                                                        stopOpacity={0.3}
-                                                    />
-                                                    <stop
-                                                        offset="95%"
-                                                        stopColor="#3b82f6"
-                                                        stopOpacity={0}
-                                                    />
-                                                </linearGradient>
-                                            </defs>
-                                            <XAxis dataKey="date" hide />
-                                            <YAxis hide />
-                                            <Tooltip
-                                                contentStyle={{
-                                                    backgroundColor:
-                                                        'var(--card)',
-                                                    border: '1px solid var(--border)',
-                                                    borderRadius: '8px',
-                                                    fontSize: '12px',
-                                                }}
-                                                itemStyle={{
-                                                    color: 'var(--foreground)',
-                                                }}
-                                            />
-                                            <Area
-                                                type="monotone"
-                                                dataKey="count"
-                                                stroke="#3b82f6"
-                                                fillOpacity={1}
-                                                fill="url(#colorCount)"
-                                                strokeWidth={2}
-                                            />
-                                        </AreaChart>
-                                    </ResponsiveContainer>
+                                    <ActivityChart
+                                        metric="issues"
+                                        rows={performance.daily_trend}
+                                        title="No matching issues"
+                                    />
                                 </div>
                             </CardContent>
                         </Card>

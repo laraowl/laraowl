@@ -2,17 +2,19 @@
 
 use App\Http\Controllers\Projects\AlertPreferencesController;
 use App\Http\Controllers\Projects\AlertRuleController;
+use App\Http\Controllers\Projects\AlertScheduleController;
 use App\Http\Controllers\Projects\ExploreController;
 use App\Http\Controllers\Projects\FirewallController;
 use App\Http\Controllers\Projects\FlowController;
 use App\Http\Controllers\Projects\IngestKeyController;
-use App\Http\Controllers\Projects\AlertScheduleController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
 use App\Http\Controllers\Projects\IssueController;
 use App\Http\Controllers\Projects\ProjectController;
 use App\Http\Controllers\Projects\ProjectSettingsController;
 use App\Http\Controllers\Projects\RecordController;
+use App\Http\Controllers\Projects\ReleaseController;
+use App\Http\Controllers\Projects\SecurityController;
 use App\Http\Controllers\Projects\ThresholdController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
@@ -66,7 +68,7 @@ Route::prefix('{current_team}/{project}')
         Route::get('dashboard', [RecordController::class, 'index'])->name('dashboard');
 
         Route::get('flows/{run?}', FlowController::class)->whereNumber('run')->name('flows');
-        Route::get('releases', \App\Http\Controllers\Projects\ReleaseController::class)->name('releases');
+        Route::get('releases', ReleaseController::class)->name('releases');
         Route::get('insights', InsightsController::class)->name('insights');
 
         Route::get('search', [ExploreController::class, 'search'])->name('project.search');
@@ -83,7 +85,9 @@ Route::prefix('{current_team}/{project}')
 
         // Issues
         Route::get('issues', [IssueController::class, 'index'])->name('issues');
+        Route::get('issues/{issue}/security-activity', [IssueController::class, 'securityActivity'])->name('issues.security-activity');
         Route::get('issues/{issue}', [IssueController::class, 'show'])->name('issues.show');
+        Route::patch('issues/bulk-status', [IssueController::class, 'bulkStatus'])->middleware('can:manage,project')->name('issues.bulk-status');
         Route::patch('issues/{issue}', [IssueController::class, 'update'])->name('issues.update');
         Route::post('issues/{issue}/comments', [IssueController::class, 'comment'])->name('issues.comment');
 
@@ -121,10 +125,13 @@ Route::prefix('{current_team}/{project}')
         Route::get('users', [RecordController::class, 'index'])->name('users');
         Route::get('users/identifiers/{hash}', [RecordController::class, 'showUserDetails'])->name('users.show');
 
-        Route::get('security', [RecordController::class, 'index'])->name('security');
-        Route::get('security/threats/{hash}', [RecordController::class, 'showSecurityDetails'])->name('security.show');
+        Route::get('security', [SecurityController::class, 'legacy'])->name('security');
+        Route::get('security/threats/{hash}', [SecurityController::class, 'legacy'])->name('security.show');
 
         Route::middleware('can:manage,project')->group(function () {
+            Route::patch('settings/security', [SecurityController::class, 'settings'])->name('projects.security.update');
+            Route::post('issues/{issue}/false-positive', [SecurityController::class, 'falsePositive'])->name('issues.false-positive');
+
             // Firewall Routes (Top Level)
             Route::get('firewall', [FirewallController::class, 'overview'])->name('firewall.overview');
             Route::get('firewall/traffic', [FirewallController::class, 'traffic'])->name('firewall.traffic');

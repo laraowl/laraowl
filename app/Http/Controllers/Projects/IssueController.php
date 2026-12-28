@@ -8,9 +8,13 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Services\IssueContext;
 use App\Services\IssueService;
+use App\Services\Releases;
+use App\Services\SecurityActivity;
 use App\Support\ExceptionTrace;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,15 +34,21 @@ class IssueController extends Controller
     public function index(Request $request, Team $current_team, Project $project): Response
     {
         $filters = $request->validate([
+            'priority' => 'nullable|in:critical,high,medium,low,none',
             'status' => 'sometimes|in:open,all,unassigned,mine,resolved,ignored',
+            'type' => 'sometimes|in:security',
             'search' => 'nullable|string|max:250',
         ]);
 
+        $filters += ['status' => 'all'];
+
         return Inertia::render('projects/issues/index', [
+            'chartContext' => fn () => ['releases' => \App\Services\Releases::markers($project)],
+            'canBulkEdit' => $request->user()->can('manage', $project),
             'issues' => $this->issueService->getPaginatedIssues($project, $filters),
-            'filters' => array_merge(['status' => 'open'], $filters),
+            'filters' => $filters,
             'counts' => $this->issueService->getIssueCounts($project, $filters),
-            'performance' => $this->issueService->getPerformanceStats($project),
+            'performance' => $this->issueService->getPerformanceStats($project, $filters),
             'team_members' => $current_team->members,
         ]);
     }
@@ -46,6 +56,15 @@ class IssueController extends Controller
     /**
      * Display the specified issue.
      */
+    public function securityActivity(Request $request, Team $current_team, Project $project, Issue $issue): JsonResponse
+    {
+        abort_unless((int) $project->team_id === (int) $current_team->id, 404);
+        $input = $request->validate(['before' => ['sometimes', 'integer', 'min:1']]);
+        $activity = SecurityActivity::read($project, $issue, (int) ($input['before'] ?? 0), $request->user()->can('manage', $project));
+
+        return response()->json($activity)->header('Cache-Control', 'private, no-store');
+    }
+
     public function show(Team $current_team, Project $project, Issue $issue): Response
     {
         $issue->load(['assignee', 'records' => fn ($q) => $q->latest('id')->limit(1), 'activities.user']);
@@ -72,9 +91,17 @@ class IssueController extends Controller
         $issue->records->makeHidden('issue_id');
         $issue->activities->makeHidden('issue_id');
 
+        $context = IssueContext::forIssue($project, $issue, $issue->records->first());
+        $since = now()->startOfDay()->subDays(13);
         return Inertia::render('projects/issues/show', [
-            'diagnostics' => fn () => IssueContext::forIssue($project, $issue, $issue->records->first()),
-            'releaseInfo' => \App\Services\Releases::issue($project, $issue),
+            'canManageSecurity' => auth()->user()?->can('manage', $project) ?? false,
+            'diagnostics' => $context,
+            'chartContext' => [
+                'releases' => \App\Services\Releases::markers($project, $since, now()),
+                'previous' => ['count' => $context['previousCount']],
+                'baseline' => $since->copy()->subDays(14)->toDateString().' – '.$since->copy()->subDay()->toDateString(),
+            ],
+            'releaseInfo' => Releases::issue($project, $issue),
             'related' => $related,
             'issue' => $issue,
             'team_members' => $current_team->members,
@@ -84,14 +111,35 @@ class IssueController extends Controller
     /**
      * Update the specified issue (status, priority, assignment).
      */
+    public function bulkStatus(Request $request, Team $current_team, Project $project): RedirectResponse
+    {
+        abort_unless((int) $project->team_id === (int) $current_team->id, 404);
+        $input = $request->validate([
+            'numbers' => 'required|array|min:1|max:20',
+            'numbers.*' => 'integer|min:1|distinct',
+            'status' => 'required|in:open,resolved,ignored',
+        ]);
+        DB::transaction(function () use ($input, $project) {
+            $issues = $project->issues()->whereIn('issue_number', $input['numbers'])->orderBy('id')->lockForUpdate()->get();
+            abort_unless($issues->count() === count($input['numbers']), 404);
+            foreach ($issues as $issue) {
+                if ($issue->status !== $input['status']) {
+                    $this->issueService->updateIssue($issue, ['status' => $input['status']]);
+                }
+            }
+        }, 3);
+
+        return back()->with('success', 'Issue statuses updated.');
+    }
+
     public function update(Request $request, Team $current_team, Project $project, Issue $issue): RedirectResponse
     {
         $validated = $request->validate([
             'status' => 'sometimes|string|in:open,resolved,ignored',
             'fixed_release' => ['nullable', 'prohibited_unless:status,resolved', 'string', 'size:64',
-                Rule::exists('project_releases','identity')->where('project_id',$project->id)
-                    ->where('scope', \Illuminate\Support\Facades\DB::table('project_releases')->where('project_id',$project->id)
-                        ->where('identity',$issue->last_release)->value('scope') ?? '')],
+                Rule::exists('project_releases', 'identity')->where('project_id', $project->id)
+                    ->where('scope', DB::table('project_releases')->where('project_id', $project->id)
+                        ->where('identity', $issue->last_release)->value('scope') ?? '')],
             'priority' => 'sometimes|string|in:none,low,medium,high,critical',
             'assigned_to' => ['sometimes', 'nullable', 'integer', Rule::exists('team_members', 'user_id')->where('team_id', $current_team->id)],
         ]);

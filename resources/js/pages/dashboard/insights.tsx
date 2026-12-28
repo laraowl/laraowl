@@ -1,6 +1,8 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeftRight,
+    ArrowUpRight,
+    ShieldAlert,
     ChartNoAxesCombined,
     GitBranch,
     TriangleAlert,
@@ -21,7 +23,79 @@ const tabs = [
     ['regressions', 'Regressions', TriangleAlert],
 ] as const;
 
+type SecuritySummary = {
+    open: number;
+    critical: number;
+    resolved: number;
+    observed?: number;
+};
+function SecurityOverview({
+    summary,
+    path,
+}: {
+    summary: SecuritySummary;
+    path: string;
+}) {
+    return (
+        <section
+            className="rounded-xl border bg-card"
+            aria-label="Project security"
+        >
+            <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <ShieldAlert className="size-4 text-muted-foreground" />{' '}
+                    Security
+                </h2>
+                <Link
+                    className="inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                    href={path.replace(
+                        /\/insights$/,
+                        '/issues?type=security&status=all',
+                    )}
+                >
+                    View issues <ArrowUpRight className="size-3.5" />
+                </Link>
+            </div>
+            <dl
+                className={
+                    'grid gap-4 p-5 ' +
+                    (summary.observed == null
+                        ? 'grid-cols-3'
+                        : 'grid-cols-2 sm:grid-cols-4')
+                }
+            >
+                {Object.entries({
+                    Open: summary.open,
+                    Critical: summary.critical,
+                    Resolved: summary.resolved,
+                    'Observed · 24h': summary.observed,
+                }).map(
+                    ([label, value]) =>
+                        value != null && (
+                            <div key={label}>
+                                <dt className="text-xs text-muted-foreground">
+                                    {label}
+                                </dt>
+                                <dd
+                                    className={
+                                        'mt-1 text-xl font-semibold tabular-nums ' +
+                                        (label === 'Critical' && value > 0
+                                            ? 'text-rose-600 dark:text-rose-400'
+                                            : '')
+                                    }
+                                >
+                                    {value.toLocaleString()}
+                                </dd>
+                            </div>
+                        ),
+                )}
+            </dl>
+        </section>
+    );
+}
+
 type Filters = {
+    securitySummary?: SecuritySummary;
     hours: number;
     trace: string | null;
     scope?: string | null;
@@ -157,7 +231,15 @@ export default function Insights(props: Props) {
                     </nav>
                 )}
                 {props.tab === 'overview' ? (
-                    <Overview {...props} href={href} />
+                    <>
+                        <Overview {...props} href={href} />
+                        {props.securitySummary && (
+                            <SecurityOverview
+                                path={path}
+                                summary={props.securitySummary}
+                            />
+                        )}
+                    </>
                 ) : periods ? (
                     <PeriodComparison periods={periods} href={href} />
                 ) : (

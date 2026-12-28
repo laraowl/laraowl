@@ -9,6 +9,7 @@ import {
     Timer,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { EmptyChart } from '@/components/empty-chart';
 import { action, box, field, metric, number, Stat } from './shared';
 import type { Totals, Href } from './shared';
 
@@ -259,6 +260,15 @@ function Section({
                                 </tbody>
                             </table>
                         </div>
+                    ) : panel === 'timeline' ? (
+                        <div className="h-24 border-t px-5">
+                            <EmptyChart
+                                shape="waterfall"
+                                title="No trace events"
+                                size="compact"
+                                color="#3b82f6"
+                            />
+                        </div>
                     ) : (
                         <p className="bg-muted/20 px-5 py-4 text-sm break-words text-muted-foreground">
                             {panel === 'backlog'
@@ -268,6 +278,137 @@ function Section({
                     )}
                 </>
             )}
+        </section>
+    );
+}
+
+export function recommendations(sections: Report['sections']) {
+    const result: {
+        panel: Panel;
+        title: string;
+        note: string;
+        priority: number;
+    }[] = [];
+    const add = (panel: Panel, title: string, note: string, priority: number) =>
+        result.push({ panel, title, note, priority });
+    const anomaly = sections.anomalies?.[0];
+
+    if (anomaly) {
+        add(
+            'anomalies',
+            'Latency increased on ' + anomaly.endpoint,
+            anomaly.previous_ms +
+                ' → ' +
+                anomaly.recent_ms +
+                ' ms. Compare deployments and downstream calls.',
+            3,
+        );
+    }
+
+    const repeated = sections.repeated?.[0];
+
+    if (repeated) {
+        add(
+            'repeated',
+            'Check for N+1 queries',
+            repeated.count +
+                ' matching SELECTs at one call site (' +
+                repeated.total_ms +
+                ' ms). Inspect the trace for a loop.',
+            Number(repeated.total_ms) >= 500 ? 3 : 2,
+        );
+    }
+
+    const slow = sections.slow?.[0];
+
+    if (slow) {
+        add(
+            'slow',
+            'Review slow queries',
+            slow.total_ms +
+                ' ms combined for ' +
+                slow.count +
+                ' calls. Check the query plan and index coverage.',
+            2,
+        );
+    }
+
+    const memory = sections.memory?.[0];
+
+    if (memory) {
+        add(
+            'memory',
+            'Review worker memory',
+            memory.growth_mib +
+                ' MiB growth. Compare worker lifetimes and retained objects.',
+            2,
+        );
+    }
+
+    const queue = sections.queues?.find((r) => Number(r.failed) > 0);
+
+    if (queue) {
+        add(
+            'queues',
+            'Inspect queue ' + queue.queue,
+            queue.failed +
+                ' failed attempts. Review the earliest exception before retrying.',
+            3,
+        );
+    }
+
+    const route = sections.endpoints?.find(
+        (r) =>
+            Number(r.requests) >= 20 &&
+            Number(r.errors) / Number(r.requests) >= 0.05,
+    );
+
+    if (route) {
+        add(
+            'endpoints',
+            'Review ' + route.endpoint,
+            route.errors +
+                ' server errors across ' +
+                route.requests +
+                ' requests. Inspect related issues.',
+            3,
+        );
+    }
+
+    return result.sort((a, b) => b.priority - a.priority);
+}
+
+function SmartInsights({ report }: { report: Report }) {
+    const items = recommendations(report.sections);
+
+    if (!items.length) {
+        return null;
+    }
+
+    return (
+        <section className={box + ' p-5'}>
+            <h2 className="font-semibold">Smart insights</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+                Based on the latest {number(report.sample)} events · Select a
+                finding to inspect the evidence.
+            </p>
+            <div className="mt-3 divide-y">
+                {items.map((item) => (
+                    <a
+                        key={item.panel}
+                        href={'#' + item.panel}
+                        className="block rounded-md p-2 text-sm hover:bg-muted/40"
+                    >
+                        <span className="mr-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                            {item.priority === 3 ? 'High' : 'Review'}
+                        </span>
+                        <strong className="break-words">{item.title}</strong>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                            {item.note}
+                        </p>
+                    </a>
+                ))}
+            </div>
         </section>
     );
 }
@@ -355,6 +496,7 @@ export function Overview({
                     value={metric(max_ms, ' ms')}
                 />
             </div>
+            <SmartInsights report={report} />
             <section
                 className={
                     box +
@@ -363,47 +505,58 @@ export function Overview({
             >
                 <div className="flex items-center gap-5">
                     <div className="relative grid size-20 shrink-0 place-items-center">
-                        <svg
-                            viewBox="0 0 80 80"
-                            aria-hidden
-                            className="absolute inset-0 -rotate-90"
-                        >
-                            <circle
-                                cx="40"
-                                cy="40"
-                                r="36"
-                                fill="none"
-                                strokeWidth="6"
-                                className="stroke-muted"
+                        {score == null ? (
+                            <EmptyChart
+                                shape="ring"
+                                size="mini"
+                                title="No performance score"
+                                color="currentColor"
                             />
-                            <circle
-                                cx="40"
-                                cy="40"
-                                r="36"
-                                pathLength="100"
-                                fill="none"
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                                strokeDasharray={(score ?? 0) + ' 100'}
-                                className={
-                                    score === null || score === 0
-                                        ? 'stroke-none'
-                                        : score >= 90
-                                          ? 'stroke-emerald-400'
-                                          : score >= 70
-                                            ? 'stroke-amber-400'
-                                            : 'stroke-rose-400'
-                                }
-                            />
-                        </svg>
-                        <div className="text-center">
-                            <strong className="text-xl tabular-nums">
-                                {score ?? '—'}
-                            </strong>
-                            <span className="block text-[10px] text-muted-foreground">
-                                / 100
-                            </span>
-                        </div>
+                        ) : (
+                            <>
+                                <svg
+                                    viewBox="0 0 80 80"
+                                    aria-hidden
+                                    className="absolute inset-0 -rotate-90"
+                                >
+                                    <circle
+                                        cx="40"
+                                        cy="40"
+                                        r="36"
+                                        fill="none"
+                                        strokeWidth="6"
+                                        className="stroke-muted"
+                                    />
+                                    <circle
+                                        cx="40"
+                                        cy="40"
+                                        r="36"
+                                        pathLength="100"
+                                        fill="none"
+                                        strokeWidth="6"
+                                        strokeLinecap="round"
+                                        strokeDasharray={score + ' 100'}
+                                        className={
+                                            score === 0
+                                                ? 'stroke-none'
+                                                : score >= 90
+                                                  ? 'stroke-emerald-400'
+                                                  : score >= 70
+                                                    ? 'stroke-amber-400'
+                                                    : 'stroke-rose-400'
+                                        }
+                                    />
+                                </svg>
+                                <div className="text-center">
+                                    <strong className="text-xl tabular-nums">
+                                        {score}
+                                    </strong>
+                                    <span className="block text-[10px] text-muted-foreground">
+                                        / 100
+                                    </span>
+                                </div>
+                            </>
+                        )}
                     </div>
                     <div>
                         <h2 className="flex items-center gap-2 font-semibold">

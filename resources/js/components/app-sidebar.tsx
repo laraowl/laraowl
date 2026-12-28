@@ -21,7 +21,6 @@ import {
     FileText,
     Settings,
     Globe,
-    Shield,
     Lock as LockIcon,
 } from 'lucide-react';
 import AppLogoIcon from '@/components/app-logo-icon';
@@ -172,16 +171,8 @@ export function AppSidebar() {
         },
     ];
 
-    const securityNavItems: NavItem[] = [
-        {
-            title: 'Security',
-            href: withPeriod(`/${teamSlug}/${projectSlug}/security`),
-            icon: Shield,
-        },
-    ];
-
     if (canManageProject) {
-        securityNavItems.push({
+        monitoringNavItems.push({
             title: 'Firewall',
             href: withPeriod(`/${teamSlug}/${projectSlug}/firewall`),
             icon: LockIcon,
@@ -247,9 +238,7 @@ export function AppSidebar() {
                             },
                             {
                                 title: 'Issues',
-                                href: withPeriod(
-                                    `/${teamSlug}/${projectSlug}/issues`,
-                                ),
+                                href: `/${teamSlug}/${projectSlug}/issues`,
                                 icon: AlertCircle,
                             },
                             {
@@ -262,8 +251,6 @@ export function AppSidebar() {
                     />
 
                     <NavMain items={activityNavItems} label="Activity" />
-
-                    <NavMain items={securityNavItems} label="Security" />
 
                     <NavMain items={monitoringNavItems} label="Monitoring" />
 

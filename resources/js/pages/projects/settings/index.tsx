@@ -20,6 +20,8 @@ import { IngestKeys } from '@/components/ingest-keys';
 import { ProjectAlerts } from '@/components/project-alerts';
 import type { AlertSection, AlertSettings } from '@/components/project-alerts';
 import { ProjectIntegrations } from '@/components/project-integrations';
+import { SecurityControls } from '@/components/security-settings';
+import type { SecuritySettings } from '@/components/security-settings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -55,12 +57,26 @@ const settingsTabs = [
     ['general', 'General'],
     ['integrations', 'Integrations'],
     ['alerts', 'Alerts'],
+    ['security', 'Security'],
     ['thresholds', 'Thresholds'],
     ['api', 'API Keys'],
     ['cloudflare', 'Cloudflare'],
 ];
 
-export default function ProjectSettings(page: AlertSettings) {
+export default function ProjectSettings(
+    page: AlertSettings & {
+        securitySettings?: SecuritySettings;
+        canManageSecurity?: boolean;
+    },
+) {
+    const security =
+        page.manage && page.canManageSecurity !== false
+            ? page.securitySettings
+            : undefined;
+    const tabs = settingsTabs.filter(
+        ([id]) =>
+            (page.manage || id === 'alerts') && (id !== 'security' || security),
+    );
     const { url } = usePage();
     const current = new URL(url, 'http://localhost');
     const hash =
@@ -72,7 +88,7 @@ export default function ProjectSettings(page: AlertSettings) {
         : requested === 'alerts' &&
             current.searchParams.get('section') === 'integrations'
           ? 'integrations'
-          : settingsTabs.some(([id]) => id === requested)
+          : tabs.some(([id]) => id === requested)
             ? requested
             : 'general';
     const section = current.searchParams.get('section') || hash;
@@ -125,19 +141,15 @@ export default function ProjectSettings(page: AlertSettings) {
                 >
                     <div className="mb-5 max-w-full overflow-x-auto">
                         <TabsList className="rounded-xl bg-muted p-1">
-                            {settingsTabs
-                                .filter(
-                                    ([id]) => page.manage || id === 'alerts',
-                                )
-                                .map(([id, label]) => (
-                                    <TabsTrigger
-                                        key={id}
-                                        value={id}
-                                        className="rounded-lg px-4 sm:px-6"
-                                    >
-                                        {label}
-                                    </TabsTrigger>
-                                ))}
+                            {tabs.map(([id, label]) => (
+                                <TabsTrigger
+                                    key={id}
+                                    value={id}
+                                    className="rounded-lg px-4 sm:px-6"
+                                >
+                                    {label}
+                                </TabsTrigger>
+                            ))}
                         </TabsList>
                     </div>
                     {page.manage && page.integrations_base && (
@@ -161,6 +173,15 @@ export default function ProjectSettings(page: AlertSettings) {
                             onChange={(value) => changeTab('alerts', value)}
                         />
                     </TabsContent>
+                    {security && (
+                        <TabsContent value="security" className="min-w-0">
+                            <SecurityControls
+                                key={current.pathname}
+                                settings={security}
+                                endpoint={current.pathname + '/security'}
+                            />
+                        </TabsContent>
+                    )}
                     {page.manage && <Management {...page} />}
                 </Tabs>
             </div>

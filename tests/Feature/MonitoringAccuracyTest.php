@@ -6,6 +6,33 @@ use App\Models\User;
 use App\Services\IngestService;
 use App\Services\RecordService;
 
+test('issues ignore the global time range and bulk changes are atomic and manager only', function () {
+    $user = User::factory()->create();
+    $team = $user->currentTeam;
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $base = "/$team->slug/$project->slug/issues";
+    foreach ([now(), now()->subHours(3)] as $i => $when) {
+        $project->issues()->create(['type' => 'exception', 'title' => 'Example', 'message' => 'Example', 'hash' => "demo-$i", 'last_seen_at' => $when]);
+    }
+    $this->actingAs($user)->get($base.'?period=1h')->assertInertia(fn ($p) => $p->where('counts.all', 2)->has('issues.data', 2)->where('performance.open_issues', 2));
+    $this->get($base.'?period=24h')->assertInertia(fn ($p) => $p->where('counts.all', 2));
+    $this->patchJson($base.'/bulk-status', ['numbers' => [1, 3], 'status' => 'resolved'])->assertNotFound();
+    expect($project->issues()->where('status', 'open')->count())->toBe(2);
+    $this->patchJson($base.'/bulk-status', ['numbers' => [1, 2], 'status' => 'resolved'])->assertRedirect();
+    expect($project->issues()->where('status', 'resolved')->count())->toBe(2);
+    $this->actingAs(User::factory()->create())->patchJson($base.'/bulk-status', ['numbers' => [1], 'status' => 'open'])->assertStatus(403);
+});
+
+test('all issue statuses survive a custom global date filter', function () {
+    $user = User::factory()->create();
+    $project = Project::factory()->create(['team_id' => $user->currentTeam->id]);
+    foreach (['open', 'ignored', 'resolved'] as $state) {
+        $project->issues()->create(['type' => 'exception', 'title' => 'Example', 'message' => 'Example', 'status' => $state, 'hash' => $state, 'last_seen_at' => now()->subYear()]);
+    }
+    $this->actingAs($user)->get(route('issues', [$user->currentTeam, $project, 'period' => 'custom', 'from' => '2026-11-01', 'to' => '2026-11-02']))
+        ->assertInertia(fn ($p) => $p->where('filters.status', 'all')->has('issues.data', 3)->where('counts.all', 3)->missing('filters.period'));
+});
+
 test('release measurements distinguish missing values and replayed requests', function () {
     $project = Project::factory()->create();
     $key = (string) Illuminate\Support\Str::uuid();
