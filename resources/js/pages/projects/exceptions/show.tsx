@@ -1,6 +1,7 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
+import { EmptyRows } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { RuntimeBadges } from '@/components/runtime-badges';
 import { Badge } from '@/components/ui/badge';
@@ -57,14 +58,11 @@ export default function ExceptionDetails({
         <>
             <Head title={payload.class || 'Exception'} />
 
-            <div className="space-y-8">
-                {/* Back Link */}
-                <div className="flex items-center gap-2"></div>
-
+            <div className="min-w-0 space-y-8 wrap-anywhere">
                 {/* Header Section */}
                 <div className="space-y-4">
                     <RuntimeBadges payload={payload} />
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground">
                             {payload.message || 'No Message'}
                         </h1>
@@ -236,6 +234,7 @@ export default function ExceptionDetails({
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
+                                {!records.data.length && <EmptyRows />}
                                 {records.data.map((record: any) => (
                                     <TableRow
                                         key={record.id}

@@ -206,3 +206,27 @@ test('dashboard only compares adequately sampled releases within the same servic
     $send('shop', 'v2', 3, 500);
     expect($read()['signals'])->toBe(['Error rate']);
 });
+
+test('list and detail filters reject malformed inputs and oversized custom periods', function () {
+    $owner = User::factory()->create();
+    $team = $owner->currentTeam;
+    $project = Project::factory()->for($team)->create();
+    $this->actingAs($owner);
+    foreach (['requests', 'requests/routes/demo', 'users/identifiers/demo', 'logs'] as $path) {
+        $url = "/$team->slug/$project->slug/$path";
+        foreach (['period=forever', 'period=custom&from=2025-01-01&to=2026-12-01', 'sort[]=total', 'period=custom&from=2026-12-02&to=2026-12-01'] as $query) {
+            $this->getJson("$url?$query")->assertUnprocessable();
+        }
+    }
+});
+
+test('a project link checks the destination team even if the current team is empty', function () {
+    $team = User::factory()->create()->currentTeam;
+    $project = Project::factory()->for($team)->create();
+    $member = User::factory()->create();
+    $team->members()->attach($member, ['role' => TeamRole::Member->value]);
+    $url = "/$team->slug/$project->slug/dashboard";
+    $this->withMiddleware(\App\Http\Middleware\CheckOnboarding::class);
+    $this->actingAs($member)->get($url)->assertOk();
+    $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
+});

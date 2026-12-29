@@ -68,16 +68,19 @@ export function ConnectCloudflare() {
                 ))}
             </div>
 
-            <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <Link href={`/${teamSlug}/${projectSlug}/settings#cloudflare`}>
-                    <Button
-                        size="lg"
-                        className="h-12 gap-2 rounded-xl bg-primary px-10 text-xs font-black tracking-widest uppercase shadow-lg shadow-primary/20 hover:bg-primary/90"
+            <div className="flex w-full flex-wrap items-center justify-center gap-3">
+                <Button
+                    asChild
+                    size="lg"
+                    className="h-12 gap-2 rounded-xl bg-primary px-10 text-xs font-black tracking-widest uppercase shadow-lg shadow-primary/20 hover:bg-primary/90"
+                >
+                    <Link
+                        href={`/${teamSlug}/${projectSlug}/settings#cloudflare`}
                     >
                         Configure Cloudflare
                         <ArrowUpRight className="size-4" />
-                    </Button>
-                </Link>
+                    </Link>
+                </Button>
                 <Button
                     variant="outline"
                     size="lg"

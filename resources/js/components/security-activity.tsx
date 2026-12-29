@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowUpRight, ChevronDown, Radar } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { LoadingState } from '@/components/empty-state';
 
 type Attempt = {
     id: string;
@@ -174,7 +175,7 @@ export function SecurityActivity({
                     </button>
                 </div>
             ) : !summary ? (
-                <p className="p-5 text-muted-foreground">Loading requests…</p>
+                <LoadingState label="Loading requests…" />
             ) : !summary.sample ? (
                 <p className="p-5 text-muted-foreground">
                     No retained HTTP requests linked to this issue. Application
@@ -313,7 +314,7 @@ export function SecurityActivity({
                                             · UTC
                                         </p>
                                         {busy ? (
-                                            <p className="p-5">Loading…</p>
+                                            <LoadingState label="Loading details…" />
                                         ) : (
                                             rows.map((item) => (
                                                 <Link

@@ -30,16 +30,7 @@ class RecordController extends Controller
     public function index(Request $request, Team $current_team, Project $project): Response
     {
         $routeName = $request->route()->getName();
-        if ($request->query('period') === 'custom') {
-            $request->validate([
-                'from' => 'required|date_format:Y-m-d',
-                'to' => 'required|date_format:Y-m-d|after_or_equal:from',
-            ]);
-            abort_if($request->date('from')->diffInDays($request->date('to')) > 365, 422);
-        }
-        $period = $request->query('period', '1h');
-        $from = $request->query('from');
-        $to = $request->query('to');
+        [$period, $from, $to] = $this->range($request);
 
         if ($routeName === 'dashboard') {
             return $this->renderDashboardIndex($project, $period, $from, $to);
@@ -86,8 +77,8 @@ class RecordController extends Controller
 
     protected function renderRequestsIndex(Project $project, string $period, ?string $from, ?string $to): Response
     {
-        $sort = request()->query('sort', 'total');
-        $direction = request()->query('direction', 'desc');
+        $sort = request()->query('sort') ?? 'total';
+        $direction = request()->query('direction') ?? 'desc';
 
         return $this->renderWithStats('projects/requests', $this->recordService->getRequestStats($project, $period, $from, $to, $sort, $direction), $project, $period, $from, $to);
     }
@@ -210,11 +201,26 @@ class RecordController extends Controller
         return $this->renderHistory($project, $hash, 'projects/outgoing-requests/show');
     }
 
+    private function range(Request $request): array
+    {
+        $filters = $request->validate([
+            'period' => 'sometimes|string|in:1h,24h,7d,14d,30d,custom',
+            'from' => 'exclude_unless:period,custom|required|date_format:Y-m-d',
+            'to' => 'exclude_unless:period,custom|required|date_format:Y-m-d|after_or_equal:from',
+            'sort' => 'sometimes|nullable|string|max:64',
+            'direction' => 'sometimes|nullable|string|in:asc,desc',
+            'search' => 'sometimes|nullable|string|max:500',
+        ]);
+        if (isset($filters['from'])) {
+            abort_if($request->date('from')->diffInDays($request->date('to')) > 365, 422);
+        }
+
+        return [$filters['period'] ?? '1h', $filters['from'] ?? null, $filters['to'] ?? null];
+    }
+
     public function showUserDetails(Request $request, Team $current_team, Project $project, string $hash): Response
     {
-        $period = $request->query('period', '1h');
-        $from = $request->query('from');
-        $to = $request->query('to');
+        [$period, $from, $to] = $this->range($request);
 
         return Inertia::render('projects/users/show', $this->recordService->getUserHistory($project, $hash, $period, $from, $to));
     }
@@ -224,9 +230,7 @@ class RecordController extends Controller
      */
     protected function renderHistory(Project $project, string $hash, string $component): Response
     {
-        $period = request()->query('period', '1h');
-        $from = request()->query('from');
-        $to = request()->query('to');
+        [$period, $from, $to] = $this->range(request());
         $history = $this->recordService->getHistoryByHash($project, $hash, $period, $from, $to);
 
         // Find the best record to use for meta (one that has identifying info)

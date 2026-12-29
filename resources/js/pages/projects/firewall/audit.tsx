@@ -11,6 +11,8 @@ import {
     ShieldCheck,
     ShieldAlert,
 } from 'lucide-react';
+import { useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -61,6 +63,15 @@ export default function FirewallAudit({
     const projectSlug =
         props.currentProject?.slug || props.current_project?.slug;
 
+    const [search, setSearch] = useState('');
+    const term = search.trim().toLowerCase();
+    const filtered = logs.filter((log) =>
+        [log.action, log.description, log.user, log.target].some((value) =>
+            String(value ?? '')
+                .toLowerCase()
+                .includes(term),
+        ),
+    );
     const navItems = [
         {
             title: 'Overview',
@@ -91,12 +102,12 @@ export default function FirewallAudit({
 
             <div className="animate-in space-y-8 duration-700 fade-in">
                 {/* Secondary Nav */}
-                <div className="flex items-center gap-1 border-b border-border/50 pb-4">
+                <div className="grid grid-cols-2 items-center gap-1 border-b border-border/50 pb-4 sm:flex sm:flex-wrap">
                     {navItems.map((item) => (
                         <Link
                             key={item.title}
                             href={item.href}
-                            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
+                            className={`flex items-center gap-2 rounded-lg px-2 py-2 text-xs font-bold transition-all sm:px-4 ${
                                 item.active
                                     ? 'border border-primary/20 bg-primary/10 text-primary'
                                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -112,7 +123,7 @@ export default function FirewallAudit({
                     <ConnectCloudflare />
                 ) : (
                     <div className="space-y-6">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="flex flex-col gap-1">
                                 <h2 className="text-xl font-black tracking-tight text-foreground">
                                     Audit Log
@@ -121,10 +132,16 @@ export default function FirewallAudit({
                                     Track manual and automated firewall actions.
                                 </p>
                             </div>
-                            <div className="relative w-64">
+                            <div className="relative w-full sm:w-64">
                                 <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                                 <Input
-                                    placeholder="Search logs..."
+                                    type="search"
+                                    aria-label="Filter audit logs"
+                                    value={search}
+                                    onChange={(event) =>
+                                        setSearch(event.target.value)
+                                    }
+                                    placeholder="Filter audit logs"
                                     className="h-9 border-border bg-muted/50 pl-9 text-xs"
                                 />
                             </div>
@@ -153,7 +170,7 @@ export default function FirewallAudit({
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-border">
-                                        {logs.map((log) => (
+                                        {filtered.map((log) => (
                                             <tr
                                                 key={log.id}
                                                 className="group transition-colors hover:bg-muted/20"
@@ -201,21 +218,18 @@ export default function FirewallAudit({
                             </div>
                         </Card>
 
-                        {logs.length === 0 && (
-                            <div className="flex flex-col items-center justify-center space-y-4 py-24 text-center">
-                                <div className="flex size-16 items-center justify-center rounded-full bg-muted">
-                                    <List className="size-8 text-muted-foreground/30" />
-                                </div>
-                                <div className="space-y-1">
-                                    <h3 className="text-lg font-black text-foreground">
-                                        No logs found
-                                    </h3>
-                                    <p className="max-w-xs text-xs text-muted-foreground">
-                                        There are no firewall events matching
-                                        your current filters.
-                                    </p>
-                                </div>
-                            </div>
+                        {!filtered.length && (
+                            <EmptyState
+                                title={
+                                    term ? 'No matching logs' : 'No audit logs'
+                                }
+                                description={
+                                    term
+                                        ? 'Try a different action, target or user.'
+                                        : 'Firewall events will appear here.'
+                                }
+                                icon={List}
+                            />
                         )}
                     </div>
                 )}

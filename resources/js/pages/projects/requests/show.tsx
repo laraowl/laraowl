@@ -1,5 +1,6 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { Search, Globe, ArrowUpRight } from 'lucide-react';
+import { EmptyRows } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -10,6 +11,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { useHistoryFilter } from '@/hooks/use-history-filter';
 import AppLayout from '@/layouts/app-layout';
 import { formatMicroSeconds, formatCompactNumber } from '@/lib/utils';
 import { show as showRecord } from '@/routes/records';
@@ -24,11 +26,12 @@ export default function RequestDetails({
     records: any;
 }) {
     const { props }: any = usePage();
+    const { search, setSearch, term, visible } = useHistoryFilter(records.data);
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const projectSlug =
         props.current_project?.slug || props.currentProject?.slug;
 
-    const path = meta?.path || '/';
+    const path = meta?.route_path || meta?.path || '/';
     const method = meta?.method || 'GET';
     const recordHref = (record: number) =>
         showRecord.url(
@@ -67,12 +70,9 @@ export default function RequestDetails({
         <>
             <Head title={`Details: ${method} ${path}`} />
 
-            <div className="space-y-8">
-                {/* Back Link */}
-                <div className="flex items-center gap-2"></div>
-
+            <div className="min-w-0 space-y-8 wrap-anywhere">
                 {/* Endpoint Info Banner */}
-                <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4">
                     <Badge
                         variant="outline"
                         className={`text-[10px] font-bold uppercase ${getMethodColor(method)} border`}
@@ -82,25 +82,31 @@ export default function RequestDetails({
                     <h1 className="font-mono text-lg font-bold tracking-tight text-foreground">
                         {path}
                     </h1>
-                    <div className="ml-auto rounded bg-muted px-2 py-1 font-mono text-[10px] text-muted-foreground">
+                    <div className="ml-auto max-w-full rounded bg-muted px-2 py-1 font-mono text-[10px] break-all text-muted-foreground">
                         HASH: {hash}
                     </div>
                 </div>
 
                 {/* Individual Logs Table */}
                 <div className="space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2 font-bold text-foreground">
                             <Globe className="h-4 w-4 text-muted-foreground" />
                             <span>
                                 {formatCompactNumber(records.total)} Occurrences
                             </span>
                         </div>
-                        <div className="relative w-64">
+                        <div className="relative w-full sm:w-64">
                             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                             <input
                                 className="w-full rounded-md border border-border bg-muted py-1.5 pl-8 text-sm"
-                                placeholder="Search occurrences"
+                                type="search"
+                                aria-label="Filter this page"
+                                placeholder="Filter this page"
+                                value={search}
+                                onChange={(event) =>
+                                    setSearch(event.target.value)
+                                }
                             />
                         </div>
                     </div>
@@ -122,7 +128,10 @@ export default function RequestDetails({
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {records.data.map((record: any) => (
+                                {!visible.length && (
+                                    <EmptyRows filtered={!!term} />
+                                )}
+                                {visible.map((record: any) => (
                                     <TableRow
                                         key={record.id}
                                         className="group border-border transition-colors hover:bg-muted/30"

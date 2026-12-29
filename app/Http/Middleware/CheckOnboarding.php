@@ -42,7 +42,8 @@ class CheckOnboarding
         $currentTeam = $user->currentTeam;
 
         // 2. Check if current team has any projects
-        if ($currentTeam && $currentTeam->projects()->count() === 0) {
+        // Explicit project links go through team membership and scoped binding below.
+        if ($currentTeam && ! $request->route('project') && ! $currentTeam->projects()->exists()) {
             if (! $request->routeIs('projects.create') && ! $request->routeIs('projects.store') &&
                 ! $request->routeIs('teams.*') && ! $request->routeIs('logout')) {
                 return redirect()->route('projects.create', ['current_team' => $currentTeam->slug]);

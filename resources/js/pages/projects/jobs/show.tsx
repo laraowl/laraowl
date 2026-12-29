@@ -1,5 +1,6 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowUpRight, Zap } from 'lucide-react';
+import { EmptyRows } from '@/components/empty-state';
 import { Pagination } from '@/components/pagination';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -48,12 +49,9 @@ export default function JobShow({
         <>
             <Head title={`Job - ${jobClass}`} />
 
-            <div className="space-y-8">
-                {/* Back Link */}
-                <div className="flex items-center gap-2"></div>
-
+            <div className="min-w-0 space-y-8 wrap-anywhere">
                 <div className="space-y-2">
-                    <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-4">
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-4">
                         <Zap className="h-5 w-5 text-orange-500" />
                         <h1
                             className="flex-1 truncate font-mono text-xl font-bold text-foreground"
@@ -80,6 +78,7 @@ export default function JobShow({
                             </TableRow>
                         </TableHeader>
                         <TableBody>
+                            {!records.data.length && <EmptyRows />}
                             {records.data.map((record: any) => (
                                 <TableRow
                                     key={record.id}

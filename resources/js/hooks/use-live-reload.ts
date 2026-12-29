@@ -1,5 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
+import { projectChannel } from '@/hooks/project-channel';
 
 export function useLiveReload(
     projectId: number | string | undefined,
@@ -58,9 +59,8 @@ export function useLiveReload(
             pending = true;
             flush();
         };
-        const channel = window.Echo.private('project.' + projectId);
+        const { channel, connection, release } = projectChannel(projectId);
         channel.listen('.ProjectDataIngested', schedule);
-        const connection = window.Echo.connector?.pusher?.connection;
         connection?.bind('connected', schedule);
         document.addEventListener('visibilitychange', flush);
 
@@ -70,6 +70,7 @@ export function useLiveReload(
             document.removeEventListener('visibilitychange', flush);
             connection?.unbind('connected', schedule);
             channel.stopListening('.ProjectDataIngested', schedule);
+            release();
         };
     }, [projectId, intervalMs, historical, component]);
 }

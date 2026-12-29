@@ -164,12 +164,12 @@ export default function FirewallRules({
 
             <div className="animate-in space-y-8 duration-700 fade-in">
                 {/* Secondary Nav */}
-                <div className="flex items-center gap-1 border-b border-border/50 pb-4">
+                <div className="grid grid-cols-2 items-center gap-1 border-b border-border/50 pb-4 sm:flex sm:flex-wrap">
                     {navItems.map((item) => (
                         <Link
                             key={item.title}
                             href={item.href}
-                            className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
+                            className={`flex items-center gap-2 rounded-lg px-2 py-2 text-xs font-bold transition-all sm:px-4 ${
                                 item.active
                                     ? 'border border-primary/20 bg-primary/10 text-primary'
                                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'

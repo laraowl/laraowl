@@ -55,8 +55,8 @@ export default function NotificationsIndex({
             monitoringQuery({ period, from, to }),
         );
 
-    const getChannelIcon = (channel: string) => {
-        switch (channel.toLowerCase()) {
+    const getChannelIcon = (channel: string | null | undefined) => {
+        switch (channel?.toLowerCase()) {
             case 'mail':
                 return <Mail className="h-3 w-3" />;
             case 'database':
@@ -142,7 +142,8 @@ export default function NotificationsIndex({
                                                         )}
                                                     </div>
                                                     <span className="text-[10px] font-bold text-foreground/70 uppercase">
-                                                        {notif.channel}
+                                                        {notif.channel ||
+                                                            'Unknown'}
                                                     </span>
                                                 </div>
                                             </TableCell>

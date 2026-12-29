@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { LoadingState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import {
     Popover,
@@ -18,6 +19,7 @@ import {
     PopoverTitle,
     PopoverTrigger,
 } from '@/components/ui/popover';
+import { projectChannel } from '@/hooks/project-channel';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { cn } from '@/lib/utils';
 
@@ -187,7 +189,7 @@ export function AlertInbox({
             return;
         }
 
-        const channel = window.Echo.private('project.' + projectId);
+        const { channel, connection, release } = projectChannel(projectId);
         let timer: ReturnType<typeof setTimeout> | undefined;
         const refreshInbox = () => {
             if (timer) {
@@ -210,11 +212,21 @@ export function AlertInbox({
                 }
             }, 250);
         };
+        const reconnect = () => {
+            if (onInbox && !open) {
+                router.reload({ only: ['results', 'unread'] });
+            } else {
+                setRefresh((value) => value + 1);
+            }
+        };
+        connection?.bind('connected', reconnect);
         channel.listen('.AlertRaised', refreshInbox);
 
         return () => {
             clearTimeout(timer);
             channel.stopListening('.AlertRaised', refreshInbox);
+            connection?.unbind('connected', reconnect);
+            release();
         };
     }, [projectId, project, open, onInbox]);
 
@@ -431,15 +443,7 @@ export function AlertInbox({
                             </button>
                         </div>
                     ) : !visible ? (
-                        <div className="space-y-5 px-4 py-5" role="status">
-                            <span className="sr-only">Loading alerts</span>
-                            {[0, 1, 2].map((index) => (
-                                <div key={index} className="space-y-2">
-                                    <div className="h-3 w-2/3 rounded bg-muted" />
-                                    <div className="h-2 w-1/2 rounded bg-muted" />
-                                </div>
-                            ))}
-                        </div>
+                        <LoadingState label="Loading alerts…" />
                     ) : visible.length ? (
                         <NoticeList
                             items={visible}

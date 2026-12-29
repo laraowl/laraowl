@@ -8,12 +8,12 @@ import {
     FileText,
     HardDrive,
     Layers,
-    LoaderCircle,
     Search,
     Tags,
     Workflow,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { LoadingState } from '@/components/empty-state';
 import {
     Dialog,
     DialogContent,
@@ -136,11 +136,7 @@ function SearchPanel({
     return (
         <>
             <div className="flex h-16 items-center gap-3 border-b border-border pr-14 pl-4 sm:pr-16 sm:pl-5">
-                {loading ? (
-                    <LoaderCircle className="size-5 shrink-0 animate-spin text-muted-foreground" />
-                ) : (
-                    <Search className="size-5 shrink-0 text-muted-foreground" />
-                )}
+                <Search className="size-5 shrink-0 text-muted-foreground" />
                 <input
                     autoFocus
                     role="combobox"
@@ -192,16 +188,15 @@ function SearchPanel({
                         trace or user.
                     </p>
                 )}
-                {term && !options.length && (
+                {loading && <LoadingState label="Searching…" />}
+                {term && !loading && !options.length && (
                     <p
                         role="status"
                         className="p-8 text-center text-sm text-muted-foreground"
                     >
-                        {loading
-                            ? 'Searching…'
-                            : matches === null
-                              ? 'Search failed. Open the full search to retry.'
-                              : 'No matches in this time range.'}
+                        {matches === null
+                            ? 'Search failed. Open the full search to retry.'
+                            : 'No matches in this time range.'}
                     </p>
                 )}
                 <div
