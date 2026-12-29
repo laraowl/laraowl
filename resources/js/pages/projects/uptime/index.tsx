@@ -1,4 +1,5 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { displayTime, instant, useDisplayZone } from '@/lib/display-time';
+import { Head, Link, usePage } from '@inertiajs/react';
 import {
     Activity as ActivityIcon,
     Clock,
@@ -27,12 +28,13 @@ import { useLiveReload } from '@/hooks/use-live-reload';
 import AppLayout from '@/layouts/app-layout';
 
 export default function UptimeIndex({ checks, uptime_stats, period }: any) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const incidents: { start: number; end: number | null }[] = [];
 
     for (const check of [...(checks?.data ?? [])].reverse()) {
         const previous = incidents.at(-1);
-        const at = new Date(check.checked_at).getTime();
+        const at = instant(check.checked_at).getTime();
 
         if (check.status === 'down' && (!previous || previous.end !== null)) {
             incidents.push({ start: at, end: null });
@@ -129,9 +131,11 @@ export default function UptimeIndex({ checks, uptime_stats, period }: any) {
                     </div>
                     <div className="text-xl font-black tracking-tight text-foreground">
                         {uptime_stats.last_check
-                            ? new Date(
+                            ? displayTime(
                                   uptime_stats.last_check.checked_at,
-                              ).toLocaleTimeString()
+                                  displayZone,
+                                  'time',
+                              )
                             : 'Never'}
                     </div>
                     <div className="flex items-center gap-2">
@@ -150,7 +154,7 @@ export default function UptimeIndex({ checks, uptime_stats, period }: any) {
                     </summary>
                     {incidents.map(({ start, end }) => (
                         <p key={start} className="mt-2 text-muted-foreground">
-                            {new Date(start).toLocaleString()} ·{' '}
+                            {displayTime(start, displayZone, 'full')} ·{' '}
                             {end
                                 ? Math.round((end - start) / 1000) +
                                   's to next healthy check'
@@ -251,16 +255,17 @@ function resultLabel(check: Check) {
 }
 
 function CheckHistory({ checks }: { checks: CheckPage }) {
+    const displayZone = useDisplayZone();
     const peak = Math.max(
         1,
         ...checks.data.map((c) => Number(c.response_time) || 0),
     );
     const day = new Intl.DateTimeFormat('en-US', {
+        timeZone: displayZone,
         month: 'short',
         day: 'numeric',
         year: 'numeric',
     });
-    const clock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium' });
 
     return (
         <section className="@container overflow-hidden rounded-lg border border-border bg-card shadow-2xl">
@@ -273,7 +278,7 @@ function CheckHistory({ checks }: { checks: CheckPage }) {
                     </span>
                 </h2>
                 <span className="text-xs text-muted-foreground">
-                    {clock.resolvedOptions().timeZone}
+                    {day.resolvedOptions().timeZone}
                 </span>
             </div>
             {checks.data.length === 0 ? (
@@ -323,7 +328,7 @@ function CheckHistory({ checks }: { checks: CheckPage }) {
                         </TableHeader>
                         <TableBody className="divide-y divide-border/60">
                             {checks.data.map((check) => {
-                                const at = new Date(check.checked_at);
+                                const at = instant(check.checked_at);
                                 const up = check.status === 'up';
                                 const ms =
                                     check.response_time == null
@@ -343,7 +348,11 @@ function CheckHistory({ checks }: { checks: CheckPage }) {
                                                 className="flex flex-col gap-0.5 @2xl:flex-row @2xl:items-center @2xl:gap-3"
                                             >
                                                 <span className="font-mono font-medium">
-                                                    {clock.format(at)}
+                                                    {displayTime(
+                                                        at,
+                                                        displayZone,
+                                                        'time',
+                                                    )}
                                                 </span>
                                                 <span className="text-[11px] text-muted-foreground @lg:text-xs">
                                                     {day.format(at)}

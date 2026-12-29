@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { router, useForm } from '@inertiajs/react';
 import { RefreshCw } from 'lucide-react';
 import { useState } from 'react';
@@ -27,8 +28,6 @@ export type Center = {
 const select = 'h-9 max-w-full rounded-xl border bg-background px-3 text-xs';
 const panel = 'rounded-2xl border bg-card';
 const muted = 'text-xs text-muted-foreground';
-const time = (value: string) =>
-    new Date(value.replace(' ', 'T') + 'Z').toLocaleString();
 const future = (value?: string | null) =>
     value && Date.parse(value.replace(' ', 'T') + 'Z') > Date.now();
 
@@ -39,6 +38,7 @@ export function AlertSchedule({
     base: string;
     center: Center;
 }) {
+    const displayZone = useDisplayZone();
     const schedule = center.schedule;
     const [minutes, setMinutes] = useState(60);
     const active = future(schedule?.maintenance_until);
@@ -81,7 +81,8 @@ export function AlertSchedule({
                 </p>
                 {active && schedule?.maintenance_until ? (
                     <p className="text-sm text-amber-600">
-                        Paused until {time(schedule.maintenance_until)}
+                        Paused until{' '}
+                        {displayTime(schedule.maintenance_until, displayZone)}
                     </p>
                 ) : (
                     <select
@@ -187,6 +188,7 @@ export function AlertHistory({
     base: string;
     center: Center;
 }) {
+    const displayZone = useDisplayZone();
     const visit = (n: number) =>
         router.get(
             base.slice(0, -7) + '/settings',
@@ -223,7 +225,8 @@ export function AlertHistory({
                                 {e.title || 'Project alerts'}
                             </div>
                             <p className={muted}>
-                                {e.channel} · {time(e.created_at)}
+                                {e.channel} ·{' '}
+                                {displayTime(e.created_at, displayZone)}
                             </p>
                         </div>
                         <span

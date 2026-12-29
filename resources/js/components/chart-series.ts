@@ -60,16 +60,6 @@ export type Point = {
     values: Record<string, number | null>;
     releases: string[];
 };
-const dateFmt = new Intl.DateTimeFormat('en', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-});
-const clockFmt = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-});
 function measured(value: unknown) {
     if (value == null || value === '' || !Number.isFinite(Number(value))) {
         return null;
@@ -81,7 +71,20 @@ export function pointsFor(
     rows: Datum[],
     metric: Metric,
     releases: Release[] = [],
+    timeZone = 'UTC',
 ) {
+    const dateFmt = new Intl.DateTimeFormat('en', {
+        day: 'numeric',
+        month: 'short',
+        timeZone,
+    });
+    const clockFmt = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        hourCycle: timeZone === 'UTC' ? 'h23' : 'h12',
+        minute: '2-digit',
+        timeZone,
+    });
+
     // Active user counts are distinct per hour, not additive across minutes.
     if (
         metric === 'users' &&
@@ -109,8 +112,12 @@ export function pointsFor(
         .map((row, i): Point => {
             const at =
                 Number(row.at) ||
-                Date.parse(String(row.date ?? row.time ?? row.checked_at)) /
-                    1000;
+                Date.parse(
+                    String(row.date ?? row.time ?? row.checked_at).replace(
+                        /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d(:\d\d(\.\d+)?)?)$/,
+                        '$1T$2Z',
+                    ),
+                ) / 1000;
             const end = Number(row.end) || at + (row.checked_at ? 1 : 86400);
             const day = end - at >= 86400 && !row.checked_at;
             const time = Number.isFinite(at) ? new Date(at * 1000) : null;
@@ -121,13 +128,17 @@ export function pointsFor(
                 : String(row.minute ?? i + 1);
             const stamp = (date: Date) =>
                 dateFmt.format(date) +
-                (day ? '' : ' · ' + clockFmt.format(date));
+                (day && timeZone === 'UTC'
+                    ? ''
+                    : ' · ' + clockFmt.format(date));
             const label = time
                 ? stamp(time) +
-                  (end - at > 60 && (!day || end - at > 86400)
+                  (end - at > 60 &&
+                  (timeZone !== 'UTC' || !day || end - at > 86400)
                       ? ' – ' + stamp(new Date((end - 1) * 1000))
                       : '') +
-                  ' UTC'
+                  ' ' +
+                  timeZone
                 : tick;
             const values: Point['values'] = {};
 
@@ -169,7 +180,8 @@ export function pointsFor(
                 r.label +
                     ' · ' +
                     clockFmt.format(new Date(r.at * 1000)) +
-                    ' UTC',
+                    ' ' +
+                    timeZone,
             );
         }
     }

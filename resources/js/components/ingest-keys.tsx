@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { router } from '@inertiajs/react';
 import { Check, Copy, KeyRound, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -31,6 +32,7 @@ type KeyInfo = {
 type Props = { endpoint: string; keys: KeyInfo[]; legacy: boolean };
 
 export function IngestKeys({ endpoint, keys, legacy }: Props) {
+    const displayZone = useDisplayZone();
     const [name, setName] = useState('');
     const [days, setDays] = useState('90');
     const [busy, setBusy] = useState(false);
@@ -177,9 +179,11 @@ export function IngestKeys({ endpoint, keys, legacy }: Props) {
                                     )}
                                     {key.expires_at
                                         ? 'Expires ' +
-                                          new Date(
+                                          displayTime(
                                               key.expires_at,
-                                          ).toLocaleString()
+                                              displayZone,
+                                              'full',
+                                          )
                                         : 'No expiry'}
                                 </p>
                             </div>

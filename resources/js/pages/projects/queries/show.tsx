@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Database, Search, ArrowUpRight, Layers } from 'lucide-react';
 import { EmptyRows } from '@/components/empty-state';
@@ -25,6 +26,7 @@ export default function QueryDetails({
     meta: any;
     records: any;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const { search, setSearch, term, visible } = useHistoryFilter(records.data);
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
@@ -125,9 +127,11 @@ export default function QueryDetails({
                                         className="group border-border transition-colors hover:bg-muted/30"
                                     >
                                         <TableCell className="font-mono text-xs text-muted-foreground">
-                                            {new Date(
+                                            {displayTime(
                                                 record.created_at,
-                                            ).toLocaleString()}
+                                                displayZone,
+                                                'full',
+                                            )}
                                         </TableCell>
                                         <TableCell>
                                             <Badge

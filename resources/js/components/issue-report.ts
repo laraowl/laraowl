@@ -68,6 +68,7 @@ export function issueReport(
     d: IssueContext,
 ) {
     const security = i.type === 'security';
+    const failure = i.type === 'failure' && p.t !== 'exception';
     const runtime = runtimeDetails(p);
     const lang = runtime.name?.toLowerCase();
     const frames = Array.isArray(p.stack) ? p.stack : [];
@@ -140,6 +141,17 @@ export function issueReport(
         }
 
         field('Recommended action', detail.recommendation);
+    } else if (failure) {
+        field('Event', p.t);
+        field('HTTP status', p.status_code);
+        field('Exit code', p.exit_code);
+        field('Attempt', p.attempt);
+        field('Queue', p.queue);
+        field('Schedule', p.cron);
+        field(
+            'Duration (ms)',
+            typeof p.duration === 'number' ? p.duration / 1000 : undefined,
+        );
     } else {
         field('Exception', p.class);
         field('Code', p.code);
@@ -176,8 +188,11 @@ export function issueReport(
     field('Span', p.span);
     field('Parent span', p.parent_span);
 
-    if (!security) {
-        fields('Allowed exception fields', p.input);
+    if (!security && (!failure || frames.length)) {
+        if (!failure) {
+            fields('Allowed exception fields', p.input);
+        }
+
         section('Stack trace');
 
         if (!frames.length) {

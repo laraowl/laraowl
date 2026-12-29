@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head } from '@inertiajs/react';
 import { Activity, Globe, ChevronDown, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
@@ -32,6 +33,7 @@ export default function RecordShow({
     relatedRecords?: any[];
     highlight_record_id?: number;
 }) {
+    const displayZone = useDisplayZone();
     const payload = record.payload || {};
     const [expandedHeaders, setExpandedHeaders] = useState(false);
     const [expandedPayload, setExpandedPayload] = useState(false);
@@ -219,11 +221,12 @@ export default function RecordShow({
                                     Date
                                 </span>
                                 <span className="font-mono text-sm text-foreground/90">
-                                    {new Date(record.created_at).toLocaleString(
-                                        'en-US',
-                                        { timeZone: 'UTC' },
+                                    {displayTime(
+                                        record.created_at,
+                                        displayZone,
+                                        'full',
                                     )}{' '}
-                                    UTC
+                                    {displayZone}
                                 </span>
                             </div>
 

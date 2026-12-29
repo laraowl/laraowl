@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link, router } from '@inertiajs/react';
 import {
     Activity,
@@ -117,7 +118,12 @@ function Waterfall({ rows }: { rows: Row[] }) {
     );
 }
 
-function display(key: string, value: Row[string], hours: number) {
+function display(
+    key: string,
+    value: Row[string],
+    hours: number,
+    displayZone: string,
+) {
     if (value === null || value === '') {
         return '—';
     }
@@ -126,7 +132,7 @@ function display(key: string, value: Row[string], hours: number) {
         const date = new Date(Number(value) * 1000);
 
         return Number.isFinite(date.valueOf())
-            ? date.toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+            ? displayTime(date, displayZone) + ' ' + displayZone
             : '—';
     }
 
@@ -162,6 +168,7 @@ function Section({
     hours: number;
     children?: React.ReactNode;
 }) {
+    const displayZone = useDisplayZone();
     const columns = Object.keys(rows[0] ?? {});
     const [open, setOpen] = useState(
         () =>
@@ -252,6 +259,7 @@ function Section({
                                                         col,
                                                         row[col],
                                                         hours,
+                                                        displayZone,
                                                     )}
                                                 </td>
                                             ))}
@@ -420,6 +428,7 @@ export function Overview({
     backlog,
     href,
 }: { href: Href } & OverviewData) {
+    const displayZone = useDisplayZone();
     const { sample, score, selected, traces } = report;
     const sections = { ...report.sections, history: history.routes, backlog };
     const { requests, errors, mean_ms, max_ms } = history.totals;
@@ -440,8 +449,8 @@ export function Overview({
                 <div>
                     <h2 className="font-semibold">Request health</h2>
                     <p className="mt-1 text-xs text-muted-foreground">
-                        Since {history.since.slice(0, 16).replace('T', ' ')} UTC
-                        · Includes the current hour
+                        Since {displayTime(history.since, displayZone, 'short')}{' '}
+                        {displayZone}· Includes the current hour
                     </p>
                 </div>
                 <select

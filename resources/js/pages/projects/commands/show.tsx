@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Terminal, Search, ArrowUpRight, Activity } from 'lucide-react';
 import { EmptyRows } from '@/components/empty-state';
@@ -25,6 +26,7 @@ export default function CommandShow({
     meta: any;
     records: any;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const { search, setSearch, term, visible } = useHistoryFilter(records.data);
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
@@ -113,9 +115,11 @@ export default function CommandShow({
                                         className="group border-border transition-colors hover:bg-muted/30"
                                     >
                                         <TableCell className="font-mono text-xs whitespace-nowrap text-muted-foreground">
-                                            {new Date(
+                                            {displayTime(
                                                 record.created_at,
-                                            ).toLocaleString()}
+                                                displayZone,
+                                                'full',
+                                            )}
                                         </TableCell>
                                         <TableCell>
                                             <span className="max-w-md truncate font-mono text-xs text-foreground/90">

@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link } from '@inertiajs/react';
 import { ArrowUpRight, ChevronDown, Radar } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -52,6 +53,7 @@ export function SecurityActivity({
     base: string;
     number: number;
 }) {
+    const displayZone = useDisplayZone();
     const [data, setData] = useState<Result>();
     const [expanded, setExpanded] = useState(false);
     const [busy, setBusy] = useState(true);
@@ -311,7 +313,7 @@ export function SecurityActivity({
                                             {timeline
                                                 ? 'Linked requests, newest record first'
                                                 : 'Up to 20 retained requests that contributed to the latest detection'}{' '}
-                                            · UTC
+                                            · {displayZone}
                                         </p>
                                         {busy ? (
                                             <LoadingState label="Loading details…" />
@@ -332,19 +334,11 @@ export function SecurityActivity({
                                                         </div>
                                                         <div className="mt-1 text-xs break-words text-muted-foreground">
                                                             {item.time
-                                                                ? new Date(
+                                                                ? displayTime(
                                                                       item.time *
                                                                           1000,
+                                                                      displayZone,
                                                                   )
-                                                                      .toISOString()
-                                                                      .slice(
-                                                                          0,
-                                                                          19,
-                                                                      )
-                                                                      .replace(
-                                                                          'T',
-                                                                          ' ',
-                                                                      )
                                                                 : 'Time unavailable'}{' '}
                                                             ·{' '}
                                                             {item.ip ??

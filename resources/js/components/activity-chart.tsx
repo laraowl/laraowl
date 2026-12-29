@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { usePage } from '@inertiajs/react';
 import { ScanLine, RotateCcw, ZoomIn } from 'lucide-react';
 import { useState, useId, useMemo } from 'react';
@@ -68,13 +69,14 @@ function Plot({
     small,
     context,
 }: Props & { context: Context }) {
+    const displayZone = useDisplayZone();
     const id = useId().replaceAll(':', '');
     const [hidden, setHidden] = useState<string[]>([]);
     const [range, setRange] = useState<readonly [number, number] | null>(null);
     const [drag, setDrag] = useState<[number, number] | null>(null);
     const points = useMemo(
-        () => pointsFor(rows ?? [], metric, context.releases),
-        [rows, metric, context.releases],
+        () => pointsFor(rows ?? [], metric, context.releases, displayZone),
+        [rows, metric, context.releases, displayZone],
     );
     const active = activityRange(points, metric);
     const lines = metrics[metric].map((s) => ({
@@ -198,8 +200,15 @@ function Plot({
                         <span
                             title={
                                 'Previous period · ' +
-                                context.baseline +
-                                ' UTC · ' +
+                                context.baseline
+                                    ?.split(' – ')
+                                    .map((t) =>
+                                        displayTime(t, displayZone, 'short'),
+                                    )
+                                    .join(' – ') +
+                                ' ' +
+                                displayZone +
+                                ' · ' +
                                 unit(baseline)
                             }
                             className={

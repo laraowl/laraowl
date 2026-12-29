@@ -1,3 +1,4 @@
+import { instant, displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import { ChevronRight } from 'lucide-react';
@@ -30,6 +31,7 @@ export default function IssueShow({
     }[];
     team_members: any;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const security = issue.type === 'security';
     const latestRecord = issue.records?.[0] || null;
@@ -37,14 +39,13 @@ export default function IssueShow({
     const exception =
         issue.type === 'exception' ||
         (issue.type === 'failure' && latestRecord?.type === 'exception');
-    const hints =
-        exception
-            ? possibleCause(
-                  payload.class || issue.title || '',
-                  diagnostics.events,
-                  related,
-              )
-            : [];
+    const hints = exception
+        ? possibleCause(
+              payload.class || issue.title || '',
+              diagnostics.events,
+              related,
+          )
+        : [];
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const projectSlug =
         props.current_project?.slug || props.currentProject?.slug;
@@ -74,10 +75,21 @@ export default function IssueShow({
                         {issue.status}
                     </Badge>
                     {latestRecord?.created_at && (
-                        <span>
+                        <span
+                            title={
+                                latestRecord.created_at
+                                    ? displayTime(
+                                          latestRecord.created_at,
+                                          displayZone,
+                                      ) +
+                                      ' ' +
+                                      displayZone
+                                    : undefined
+                            }
+                        >
                             Latest occurrence ·{' '}
                             {formatDistanceToNow(
-                                new Date(latestRecord.created_at),
+                                instant(latestRecord.created_at),
                                 { addSuffix: true },
                             )}
                         </span>

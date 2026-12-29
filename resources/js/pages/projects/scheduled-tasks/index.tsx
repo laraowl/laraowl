@@ -1,4 +1,5 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { instant, displayTime, useDisplayZone } from '@/lib/display-time';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import { Calendar, ArrowUpRight, Terminal, Timer } from 'lucide-react';
 
@@ -36,6 +37,7 @@ export default function ScheduledTasksIndex({
     from?: string | null;
     to?: string | null;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const currentProject = props.current_project || props.currentProject;
@@ -61,7 +63,7 @@ export default function ScheduledTasksIndex({
         }
 
         try {
-            return formatDistanceToNow(new Date(dateStr), { addSuffix: true });
+            return formatDistanceToNow(instant(dateStr), { addSuffix: true });
         } catch {
             return dateStr;
         }
@@ -188,7 +190,19 @@ export default function ScheduledTasksIndex({
                                                         </Badge>
                                                     </TableCell>
                                                     <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
-                                                        <div className="flex items-center gap-1.5">
+                                                        <div
+                                                            title={
+                                                                task.next_run
+                                                                    ? displayTime(
+                                                                          task.next_run,
+                                                                          displayZone,
+                                                                      ) +
+                                                                      ' ' +
+                                                                      displayZone
+                                                                    : undefined
+                                                            }
+                                                            className="flex items-center gap-1.5"
+                                                        >
                                                             <Timer className="h-3 w-3 text-muted-foreground/40" />
                                                             {formatNextRun(
                                                                 task.next_run,

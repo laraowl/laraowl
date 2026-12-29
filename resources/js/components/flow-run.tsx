@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { router } from '@inertiajs/react';
 import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -99,6 +100,7 @@ export function duration(run: Run, nowMs: number) {
 }
 
 export function FlowTime({ ms }: { ms: number | null }) {
+    const displayZone = useDisplayZone();
     const hydrated = useHydrated();
 
     if (ms === null) {
@@ -111,18 +113,11 @@ export function FlowTime({ ms }: { ms: number | null }) {
     return (
         <time
             dateTime={iso}
-            title={iso}
+            title={displayTime(date, displayZone) + ' ' + displayZone}
             className="font-mono text-[11px] text-muted-foreground"
         >
             {hydrated
-                ? date.toLocaleString(undefined, {
-                      hourCycle: 'h23',
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                      second: '2-digit',
-                  })
+                ? displayTime(date, displayZone, 'flow')
                 : iso.slice(0, 10)}
         </time>
     );

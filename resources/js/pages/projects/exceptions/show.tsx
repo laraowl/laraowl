@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
@@ -27,6 +28,7 @@ export default function ExceptionDetails({
     meta: any;
     records: any;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const projectSlug =
@@ -241,9 +243,11 @@ export default function ExceptionDetails({
                                         className="group border-border transition-colors hover:bg-muted/30"
                                     >
                                         <TableCell className="font-mono text-xs text-muted-foreground">
-                                            {new Date(
+                                            {displayTime(
                                                 record.created_at,
-                                            ).toLocaleString()}
+                                                displayZone,
+                                                'full',
+                                            )}
                                         </TableCell>
                                         <TableCell>
                                             <Badge

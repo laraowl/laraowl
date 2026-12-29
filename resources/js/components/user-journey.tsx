@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link } from '@inertiajs/react';
 
 import { journey } from './monitoring-analysis';
@@ -9,6 +10,7 @@ export function UserJourney({
     rows: Row[];
     href: (id: number) => string;
 }) {
+    const displayZone = useDisplayZone();
     const steps = journey(rows);
 
     if (!steps.length) {
@@ -42,7 +44,7 @@ export function UserJourney({
                             href={href(step.id)}
                         >
                             <time className="shrink-0 text-muted-foreground tabular-nums">
-                                {new Date(step.time).toLocaleString()}
+                                {displayTime(step.time, displayZone, 'full')}
                             </time>
                             <span className="min-w-0 flex-1 truncate font-mono">
                                 {step.name}

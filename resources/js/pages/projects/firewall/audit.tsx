@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
     Activity,
@@ -58,6 +59,7 @@ export default function FirewallAudit({
     isConfigured: boolean;
     logs: any[];
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.currentTeam?.slug || props.current_team?.slug;
     const projectSlug =
@@ -206,9 +208,11 @@ export default function FirewallAudit({
                                                 <td className="p-4">
                                                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                                         <Clock className="size-3.5" />
-                                                        {new Date(
+                                                        {displayTime(
                                                             log.created_at,
-                                                        ).toLocaleString()}
+                                                            displayZone,
+                                                            'full',
+                                                        )}
                                                     </div>
                                                 </td>
                                             </tr>

@@ -1,4 +1,5 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowUpRight, AlertCircle, Users } from 'lucide-react';
 
 import { ActivityChart } from '@/components/activity-chart';
@@ -35,6 +36,7 @@ export default function UsersIndex({
     to?: string | null;
     overview: any;
 }) {
+    const displayZone = useDisplayZone();
     const periodLabel = period?.toUpperCase() || '24H';
     const { props }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
@@ -233,9 +235,11 @@ export default function UsersIndex({
                                                     )}
                                                 </TableCell>
                                                 <TableCell className="text-right text-xs whitespace-nowrap text-muted-foreground">
-                                                    {new Date(
+                                                    {displayTime(
                                                         u.last_seen,
-                                                    ).toLocaleString()}
+                                                        displayZone,
+                                                        'full',
+                                                    )}
                                                 </TableCell>
                                                 <TableCell className="pr-6">
                                                     <Link

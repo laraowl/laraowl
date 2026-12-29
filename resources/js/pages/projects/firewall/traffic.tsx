@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage, router } from '@inertiajs/react';
 import {
     Shield,
@@ -112,6 +113,7 @@ export default function FirewallTraffic({
     topCountries: any;
     topActions: any;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.currentTeam?.slug || props.current_team?.slug;
     const projectSlug =
@@ -147,7 +149,7 @@ export default function FirewallTraffic({
                 `/${teamSlug}/${projectSlug}/firewall/rules/ip`,
                 {
                     ip: ip,
-                    note: `Blocked from Traffic Analysis at ${new Date().toLocaleString()}`,
+                    note: `Blocked from Traffic Analysis at ${displayTime(Date.now(), displayZone, 'full')}`,
                 },
                 { preserveScroll: true },
             );

@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link, router } from '@inertiajs/react';
 import {
     Activity,
@@ -302,6 +303,7 @@ export function PeriodComparison({
 }
 
 function Commit({ item }: { item: Release }) {
+    const displayZone = useDisplayZone();
     const { repository: repo, commit_sha: sha, branch } = item;
     const valid =
         repo &&
@@ -337,7 +339,10 @@ function Commit({ item }: { item: Release }) {
                     )}
                 </span>
             )}
-            <span>Last seen {item.last_seen} UTC</span>
+            <span>
+                Last seen {displayTime(item.last_seen, displayZone, 'short')}{' '}
+                {displayZone}
+            </span>
         </div>
     );
 }
@@ -351,6 +356,7 @@ function Releases({
     item: Release;
     href: Href;
 }) {
+    const displayZone = useDisplayZone();
     return (
         <>
             <section className={box}>
@@ -411,7 +417,9 @@ function Releases({
             <div className={box + ' divide-y overflow-hidden'}>
                 <div className="hidden grid-cols-[2fr_1.5fr_1fr_1fr_1fr_1.4fr] items-center gap-2 bg-muted/40 px-5 py-3 text-right text-xs text-muted-foreground lg:grid">
                     <span className="text-left">Version</span>
-                    <span className="text-left">First seen (UTC)</span>
+                    <span className="text-left">
+                        First seen ({displayZone})
+                    </span>
                     <span>Requests</span>
                     <span>5xx rate</span>
                     <span>P95</span>
@@ -442,8 +450,8 @@ function Releases({
                             </span>
                         </span>
                         <span className="col-span-3 text-left text-xs text-muted-foreground lg:col-span-1">
-                            {r.first_seen}
-                            <span className="lg:hidden"> UTC</span>
+                            {displayTime(r.first_seen, displayZone, 'short')}
+                            <span className="lg:hidden"> {displayZone}</span>
                         </span>
                         <span>
                             <small className="block text-muted-foreground lg:hidden">

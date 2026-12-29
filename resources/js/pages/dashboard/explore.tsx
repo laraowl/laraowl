@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
@@ -314,6 +315,7 @@ function Records({
     base: string;
     filters: MonitoringQuery;
 }) {
+    const displayZone = useDisplayZone();
     const hydrated = useHydrated();
 
     return (
@@ -376,9 +378,11 @@ function Records({
                                         className="text-[11px] text-muted-foreground"
                                     >
                                         {hydrated
-                                            ? new Date(
+                                            ? displayTime(
                                                   item.time,
-                                              ).toLocaleString()
+                                                  displayZone,
+                                                  'full',
+                                              )
                                             : item.time.slice(0, 10)}
                                     </time>
                                 );

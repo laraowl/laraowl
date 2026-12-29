@@ -40,7 +40,7 @@ class IssueController extends Controller
             'search' => 'nullable|string|max:250',
         ]);
 
-        $filters += ['status' => 'all'];
+        $filters += ['status' => 'open'];
 
         return Inertia::render('projects/issues/index', [
             'chartContext' => fn () => ['releases' => Releases::markers($project)],

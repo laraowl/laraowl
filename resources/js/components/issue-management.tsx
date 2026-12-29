@@ -1,5 +1,6 @@
+import { displayTime, instant, useDisplayZone } from '@/lib/display-time';
 import { Link, router } from '@inertiajs/react';
-import { format, formatDistanceToNow, isValid } from 'date-fns';
+import { formatDistanceToNow, isValid } from 'date-fns';
 import {
     Activity,
     CircleCheck,
@@ -132,7 +133,8 @@ function Seen({
     release?: Release | null;
     base: string;
 }) {
-    const date = timestamp ? new Date(timestamp) : null;
+    const displayZone = useDisplayZone();
+    const date = timestamp ? instant(timestamp) : null;
 
     return (
         <div className={rowStyle}>
@@ -144,7 +146,9 @@ function Seen({
                 {date && isValid(date) ? (
                     <time
                         dateTime={date.toISOString()}
-                        title={format(date, 'MMM d, yyyy · HH:mm:ss xxx')}
+                        title={
+                            displayTime(date, displayZone) + ' ' + displayZone
+                        }
                     >
                         {formatDistanceToNow(date, { addSuffix: true })}
                     </time>

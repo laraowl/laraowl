@@ -1,3 +1,4 @@
+import { instant, displayTime, useDisplayZone } from '@/lib/display-time';
 import { formatDistanceToNow } from 'date-fns';
 import {
     Table,
@@ -9,6 +10,7 @@ import {
 } from '@/components/ui/table';
 
 export function RecordTable({ records }: { records: any[] }) {
+    const displayZone = useDisplayZone();
     if (records.length === 0) {
         return (
             <div className="flex h-64 flex-col items-center justify-center rounded-xl border border-dashed text-muted-foreground">
@@ -85,9 +87,21 @@ export function RecordTable({ records }: { records: any[] }) {
                 <TableBody>
                     {records.map((record) => (
                         <TableRow key={record.id}>
-                            <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                            <TableCell
+                                title={
+                                    record.created_at
+                                        ? displayTime(
+                                              record.created_at,
+                                              displayZone,
+                                          ) +
+                                          ' ' +
+                                          displayZone
+                                        : undefined
+                                }
+                                className="text-xs whitespace-nowrap text-muted-foreground"
+                            >
                                 {formatDistanceToNow(
-                                    new Date(record.created_at),
+                                    instant(record.created_at),
                                     { addSuffix: true },
                                 )}
                             </TableCell>

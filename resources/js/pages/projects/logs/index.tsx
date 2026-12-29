@@ -1,4 +1,5 @@
-﻿import { Head, Link, router, usePage } from '@inertiajs/react';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowUpRight, X, Terminal, Globe, FileText } from 'lucide-react';
 import React, { useState } from 'react';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -20,6 +21,7 @@ import { formatCompactNumber, formatValue } from '@/lib/utils';
 import { show as showRecord } from '@/routes/records';
 
 export default function LogsIndex({ records }: { records: any }) {
+    const displayZone = useDisplayZone();
     const data = records.data || [];
     const { props }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
@@ -181,9 +183,11 @@ export default function LogsIndex({ records }: { records: any }) {
                                         className={`group cursor-pointer border-border transition-colors hover:bg-muted/30 ${selectedLog?.id === log.id ? 'bg-muted/50' : ''}`}
                                     >
                                         <TableCell className="font-mono text-xs whitespace-nowrap text-muted-foreground">
-                                            {new Date(
+                                            {displayTime(
                                                 log.created_at,
-                                            ).toLocaleString()}
+                                                displayZone,
+                                                'full',
+                                            )}
                                         </TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-2">
@@ -246,8 +250,12 @@ export default function LogsIndex({ records }: { records: any }) {
                 <div className="fixed inset-y-0 right-0 z-50 flex w-[450px] animate-in flex-col border-l border-border bg-[#0f0f0f] shadow-2xl duration-300 slide-in-from-right">
                     <div className="flex items-center justify-between border-b border-border bg-muted/30 p-4">
                         <div className="font-mono text-[10px] tracking-widest text-muted-foreground uppercase">
-                            {new Date(selectedLog.created_at).toLocaleString()}{' '}
-                            UTC
+                            {displayTime(
+                                selectedLog.created_at,
+                                displayZone,
+                                'full',
+                            )}{' '}
+                            {displayZone}
                         </div>
                         <button
                             onClick={() => setSelectedLog(null)}

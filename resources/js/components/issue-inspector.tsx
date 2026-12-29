@@ -11,11 +11,13 @@ import { atomDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { ActivityChart } from '@/components/activity-chart';
 import { CodeBlock } from '@/components/code-block';
 import type { CodeLanguage } from '@/components/code-block';
+import { FailureOverview } from '@/components/failure-overview';
 import { issueReport } from '@/components/issue-report';
 import type { ReportContext } from '@/components/issue-report';
 import { RuntimeBadges } from '@/components/runtime-badges';
 import { SecurityActivity } from '@/components/security-activity';
 import { SecurityFinding } from '@/components/security-finding';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { runtimeDetails } from '@/lib/telemetry-details';
 
 type Frame = {
@@ -211,6 +213,7 @@ export function IssueInspector({
     feedback?: string;
     requestLink?: string;
 }) {
+    const displayZone = useDisplayZone();
     const [copied, setCopied] = useState('');
     const [expand, setExpand] = useState(false);
     const runtime = runtimeDetails(p);
@@ -233,7 +236,26 @@ export function IssueInspector({
         }
     }
 
+    const failure = !exception && reportContext.issue.type !== 'security';
     const req = d.request;
+    const eventGroups = {
+        All: d.events,
+        Queries: d.events.filter((e) => e.type === 'query'),
+        Cache: d.events.filter(
+            (e) => e.type === 'cache' || e.type === 'cache-event',
+        ),
+        Exceptions: d.events.filter((e) => e.type === 'exception'),
+    };
+    const [filter, setFilter] = useState<keyof typeof eventGroups>('All');
+    const selected = failure && eventGroups[filter].length ? filter : 'All';
+    const events = eventGroups[selected];
+    const requestFields = req && (
+        <>
+            <Fields title="Request headers" fields={req.headers} />
+            <Fields title="Response headers" fields={req.response_headers} />
+            <Fields title="Request fields" fields={req.input} />
+        </>
+    );
     const user = p.user || req?.user;
     const total = d.days.reduce((n, day) => n + day.count, 0);
     const copy = async () => {
@@ -399,12 +421,28 @@ export function IssueInspector({
                     <Fields title="Exception context" fields={p.input} />
                 </section>
             ) : (
-                <details className={surface}>
-                    <summary className={heading}>Event details</summary>
-                    <pre className="overflow-auto p-4 text-xs">
-                        {JSON.stringify(p, null, 2)}
-                    </pre>
-                </details>
+                <>
+                    <FailureOverview
+                        payload={p}
+                        hasRequest={!!req}
+                        traceException={eventGroups.Exceptions.length > 0}
+                    >
+                        {copyButton}
+                    </FailureOverview>
+                    {frames.length > 0 && (
+                        <section className={surface}>
+                            <h2 className={heading}>Stack trace</h2>
+                            {frames.map((frame, index) => (
+                                <StackFrame
+                                    key={index}
+                                    frame={frame}
+                                    initial={frame === first}
+                                    language={language}
+                                />
+                            ))}
+                        </section>
+                    )}
+                </>
             )}
             {req && (
                 <section className={surface}>
@@ -421,7 +459,7 @@ export function IssueInspector({
                         <span className="rounded bg-muted px-2 py-1">
                             {req.method || 'HTTP'}
                         </span>
-                        <span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
                             {req.route_path
                                 ? 'Route · ' + req.route_path
                                 : 'Masked route'}
@@ -461,12 +499,29 @@ export function IssueInspector({
                                 ),
                         )}
                     </dl>
-                    <Fields title="Request headers" fields={req.headers} />
-                    <Fields
-                        title="Response headers"
-                        fields={req.response_headers}
-                    />
-                    <Fields title="Request fields" fields={req.input} />
+                    {failure ? (
+                        <details className="group border-t">
+                            <summary className={row}>
+                                <ChevronRight className="size-4 group-open:rotate-90" />
+                                Headers and request fields
+                            </summary>
+                            {requestFields}
+                            {![
+                                req.headers,
+                                req.response_headers,
+                                req.input,
+                            ].some(
+                                (fields) =>
+                                    fields && Object.keys(fields).length > 0,
+                            ) && (
+                                <p className="px-5 pb-3 text-xs text-muted-foreground">
+                                    No fields captured.
+                                </p>
+                            )}
+                        </details>
+                    ) : (
+                        requestFields
+                    )}
                 </section>
             )}
             {d.events.length > 0 && (
@@ -478,8 +533,42 @@ export function IssueInspector({
                             {d.limited ? '· first 100 records' : ''}
                         </span>
                     </div>
-                    <div className="max-h-80 divide-y overflow-y-auto border-t">
-                        {d.events.map((e, i) => (
+                    {failure &&
+                        Object.values(eventGroups).some(
+                            (group) =>
+                                group.length > 0 &&
+                                group.length < d.events.length,
+                        ) && (
+                            <div
+                                className="flex flex-wrap gap-2 px-5 pb-3"
+                                role="group"
+                                aria-label="Filter trace events"
+                            >
+                                {Object.entries(eventGroups).map(
+                                    ([name, items]) =>
+                                        items.length > 0 && (
+                                            <button
+                                                key={name}
+                                                type="button"
+                                                aria-pressed={selected === name}
+                                                onClick={() =>
+                                                    setFilter(
+                                                        name as keyof typeof eventGroups,
+                                                    )
+                                                }
+                                                className="rounded-md border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground"
+                                            >
+                                                {name} · {items.length}
+                                            </button>
+                                        ),
+                                )}
+                            </div>
+                        )}
+                    <div
+                        key={selected}
+                        className="max-h-80 divide-y overflow-y-auto border-t"
+                    >
+                        {events.map((e, i) => (
                             <div
                                 key={i}
                                 className={
@@ -489,9 +578,11 @@ export function IssueInspector({
                             >
                                 <time className="font-mono text-muted-foreground">
                                     {e.time
-                                        ? new Date(
+                                        ? displayTime(
                                               e.time * 1000,
-                                          ).toLocaleTimeString()
+                                              displayZone,
+                                              'time',
+                                          )
                                         : ''}
                                 </time>
                                 <span className="font-semibold capitalize">
@@ -525,6 +616,33 @@ export function IssueInspector({
                     />
                 </div>
             </section>
+            {failure && (
+                <RawEvent
+                    key={base + '/' + reportContext.issue.issue_number}
+                    payload={p}
+                />
+            )}
         </>
+    );
+}
+
+function RawEvent({ payload }: { payload: Payload }) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <details
+            className={surface + ' group'}
+            onToggle={(e) => setOpen(e.currentTarget.open)}
+        >
+            <summary className={row}>
+                <ChevronRight className="size-4 group-open:rotate-90" />
+                Raw event JSON
+            </summary>
+            {open && (
+                <pre className="max-h-72 overflow-auto border-t p-4 text-xs">
+                    {JSON.stringify(payload, null, 2)}
+                </pre>
+            )}
+        </details>
     );
 }

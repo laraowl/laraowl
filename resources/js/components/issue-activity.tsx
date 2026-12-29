@@ -1,5 +1,6 @@
+import { displayTime, instant, useDisplayZone } from '@/lib/display-time';
 import { useForm } from '@inertiajs/react';
-import { format, formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 import {
     CircleCheck,
     Flag,
@@ -32,9 +33,10 @@ const icons: Record<string, typeof History> = {
 };
 
 function TimelineEntry({ entry }: { entry: Entry }) {
+    const displayZone = useDisplayZone();
     const initials = useInitials();
     const name = entry.user?.name || 'System';
-    const date = new Date(entry.created_at);
+    const date = instant(entry.created_at);
     const comment = entry.type === 'comment';
     const Icon = icons[entry.type] ?? History;
 
@@ -73,7 +75,9 @@ function TimelineEntry({ entry }: { entry: Entry }) {
                     <time
                         className="ms-auto text-muted-foreground"
                         dateTime={entry.created_at}
-                        title={format(date, 'MMM d, yyyy · HH:mm:ss xxx')}
+                        title={
+                            displayTime(date, displayZone) + ' ' + displayZone
+                        }
                     >
                         {formatDistanceToNow(date, { addSuffix: true })}
                     </time>

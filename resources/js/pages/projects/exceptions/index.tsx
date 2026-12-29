@@ -1,4 +1,5 @@
-﻿import { Head, Link, usePage } from '@inertiajs/react';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { AlertCircle, ArrowUpRight } from 'lucide-react';
 
 import { ActivityChart } from '@/components/activity-chart';
@@ -36,6 +37,7 @@ export default function ExceptionsIndex({
     from?: string | null;
     to?: string | null;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
     const currentProject = props.current_project || props.currentProject;
@@ -123,9 +125,11 @@ export default function ExceptionsIndex({
                                                 className="group border-border transition-colors hover:bg-muted/30"
                                             >
                                                 <TableCell className="pl-6 font-mono text-xs text-muted-foreground">
-                                                    {new Date(
+                                                    {displayTime(
                                                         exc.last_seen,
-                                                    ).toLocaleString()}
+                                                        displayZone,
+                                                        'full',
+                                                    )}
                                                 </TableCell>
                                                 <TableCell>
                                                     <Link

@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
     Shield,
@@ -85,6 +86,7 @@ export default function FirewallOverview({
     recentAlerts: any;
     settings: any;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.currentTeam?.slug || props.current_team?.slug;
     const projectSlug =
@@ -310,7 +312,7 @@ export default function FirewallOverview({
                                             Security Traffic Analysis
                                         </CardTitle>
                                         <p className="text-[9px] font-medium text-muted-foreground">
-                                            Daily traffic · UTC
+                                            Daily traffic · {displayZone}
                                         </p>
                                     </div>
                                 </CardHeader>
@@ -345,14 +347,10 @@ export default function FirewallOverview({
                                                         </div>
                                                         <div className="flex items-center gap-1 text-[9px] text-muted-foreground">
                                                             <Activity className="size-2.5" />
-                                                            {new Date(
+                                                            {displayTime(
                                                                 alert.last_seen_at,
-                                                            ).toLocaleTimeString(
-                                                                [],
-                                                                {
-                                                                    hour: '2-digit',
-                                                                    minute: '2-digit',
-                                                                },
+                                                                displayZone,
+                                                                'clock',
                                                             )}
                                                         </div>
                                                     </div>

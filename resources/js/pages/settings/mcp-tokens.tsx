@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Form, Head, usePage } from '@inertiajs/react';
 
 import McpTokenController from '@/actions/App/Http/Controllers/Settings/McpTokenController';
@@ -28,6 +29,7 @@ export default function McpTokens({
     tokens: Token[];
     appUrl: string;
 }) {
+    const displayZone = useDisplayZone();
     const { flash } = usePage<SharedData & { flash: Flash }>().props;
 
     return (
@@ -125,9 +127,11 @@ export default function McpTokens({
                                     {token.last_used_at && (
                                         <span className="ml-2 text-xs text-muted-foreground">
                                             Last used{' '}
-                                            {new Date(
+                                            {displayTime(
                                                 token.last_used_at,
-                                            ).toLocaleDateString()}
+                                                displayZone,
+                                                'date',
+                                            )}
                                         </span>
                                     )}
                                 </div>

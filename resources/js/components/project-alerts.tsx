@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
     Activity,
@@ -280,7 +281,9 @@ function RuleEditor({
     const { settings, event_type: eventType, integration_ids: ids } = form.data;
     const set = (value: Partial<Settings>) =>
         form.setData('settings', { ...settings, ...value });
-    const issue = ['new_exception', 'high_latency', 'security'].includes(eventType);
+    const issue = ['new_exception', 'high_latency', 'security'].includes(
+        eventType,
+    );
     const spike = eventType === 'error_spike';
     const scoped =
         issue ||
@@ -783,9 +786,11 @@ function Rules({ page }: { page: Props }) {
                                     {page.event_types?.[rule.event_type] ??
                                         rule.event_type}
                                     {s.occurrence_threshold > 1 &&
-                                    ['new_exception', 'high_latency', 'security'].includes(
-                                        rule.event_type,
-                                    )
+                                    [
+                                        'new_exception',
+                                        'high_latency',
+                                        'security',
+                                    ].includes(rule.event_type)
                                         ? ' · ' +
                                           s.occurrence_threshold +
                                           ' occurrences'
@@ -860,6 +865,7 @@ const statuses: Record<string, string> = {
     captured: 'Accepted by the test mailbox',
 };
 function Personal({ page }: { page: Props }) {
+    const displayZone = useDisplayZone();
     const { flags, labels, address, verified, preview, latest } =
         page.preferences;
     const form = useForm({ flags });
@@ -911,8 +917,9 @@ function Personal({ page }: { page: Props }) {
                                   ' · ' +
                                   statuses[latest.status] +
                                   ' · ' +
-                                  latest.created_at +
-                                  ' UTC'
+                                  displayTime(latest.created_at, displayZone) +
+                                  ' ' +
+                                  displayZone
                                 : page.managed_mail
                                   ? 'Delivery managed by LaraOwl'
                                   : 'Delivery through your SMTP server'}

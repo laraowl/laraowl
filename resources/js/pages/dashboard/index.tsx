@@ -1,3 +1,4 @@
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, usePage, Link } from '@inertiajs/react';
 
 import {
@@ -95,6 +96,7 @@ export default function Dashboard({
     from,
     to,
 }: any) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const currentProject = props.current_project || props.currentProject;
     const teamSlug = props.current_team?.slug || props.currentTeam?.slug;
@@ -183,7 +185,7 @@ export default function Dashboard({
                                 {!uptimeEnabled
                                     ? 'Enable uptime monitoring in project settings'
                                     : uptime_status?.last_check
-                                      ? `Last check: ${new Date(uptime_status.last_check).toLocaleTimeString()}`
+                                      ? `Last check: ${displayTime(uptime_status.last_check, displayZone, 'time')}`
                                       : 'Configuring monitor...'}
                             </p>
                         </CardContent>

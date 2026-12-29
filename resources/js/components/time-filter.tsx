@@ -1,3 +1,4 @@
+import { useTimeMode, setTimeMode } from '@/lib/display-time';
 import { usePage, router } from '@inertiajs/react';
 import { Calendar as CalendarIcon, ChevronDown, Check } from 'lucide-react';
 import { useState } from 'react';
@@ -25,6 +26,11 @@ export const filters = [
 
 export function TimeFilter() {
     const { props }: any = usePage();
+    const mode = useTimeMode();
+    const localZone =
+        mode === 'Local'
+            ? Intl.DateTimeFormat().resolvedOptions().timeZone
+            : 'UTC';
     const period = props.period || '24h';
     const selected = filters.find((f) => f.value === period) || {
         label: 'Custom',
@@ -141,9 +147,40 @@ export function TimeFilter() {
                     align="end"
                 >
                     <div className="space-y-4 sm:space-y-5">
-                        <div className="space-y-3">
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
+                                    Display time
+                                </span>
+                                <span
+                                    className="truncate text-xs text-muted-foreground"
+                                    title={localZone}
+                                >
+                                    {localZone}
+                                </span>
+                            </div>
+                            <div
+                                role="group"
+                                aria-label="Display time zone"
+                                className="grid grid-cols-2 rounded-lg border border-border bg-muted p-1"
+                            >
+                                {(['UTC', 'Local'] as const).map((option) => (
+                                    <button
+                                        key={option}
+                                        type="button"
+                                        aria-pressed={mode === option}
+                                        onClick={() => setTimeMode(option)}
+                                        className="rounded-md py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-ring aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+                                    >
+                                        {option} ·{' '}
+                                        {option === 'UTC' ? '24h' : '12h'}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="space-y-3 border-t border-border pt-4">
                             <h4 className="text-[10px] font-black tracking-widest text-muted-foreground/60 uppercase">
-                                Time Range Selection
+                                Date range (UTC)
                             </h4>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div className="space-y-1.5">

@@ -1,3 +1,4 @@
+import { displayTime, instant, useDisplayZone } from '@/lib/display-time';
 import { Link, router, usePage } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import {
@@ -52,6 +53,7 @@ export function NoticeList({
     onOpen?: (notice: Notice) => void;
     onReadFinished?: () => void;
 }) {
+    const displayZone = useDisplayZone();
     const hydrated = useHydrated();
 
     return (
@@ -59,7 +61,7 @@ export function NoticeList({
             {items.map((item) => {
                 const read = !!item.read_at;
                 const label = 'Mark as read';
-                const date = new Date(item.time);
+                const date = instant(item.time);
 
                 return (
                     <li
@@ -137,7 +139,11 @@ export function NoticeList({
                                 className="block text-[11px] text-muted-foreground"
                                 dateTime={item.time}
                                 title={
-                                    hydrated ? date.toLocaleString() : undefined
+                                    hydrated
+                                        ? displayTime(date, displayZone) +
+                                          ' ' +
+                                          displayZone
+                                        : undefined
                                 }
                             >
                                 {hydrated

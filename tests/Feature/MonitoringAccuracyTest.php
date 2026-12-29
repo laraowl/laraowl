@@ -102,13 +102,17 @@ test('chart compaction preserves totals and weighted duration and rejects revers
     $this->getJson($base.'?period=custom&from=2026-12-27&to=2026-12-26')->assertUnprocessable();
 });
 
-test('all issue statuses survive a custom global date filter', function () {
+test('issues default to open and respect explicit all regardless of the global date filter', function () {
     $user = User::factory()->create();
     $project = Project::factory()->create(['team_id' => $user->currentTeam->id]);
     foreach (['open', 'ignored', 'resolved'] as $state) {
         $project->issues()->create(['type' => 'exception', 'title' => 'Example', 'message' => 'Example', 'status' => $state, 'hash' => $state, 'last_seen_at' => now()->subYear()]);
     }
-    $this->actingAs($user)->get(route('issues', [$user->currentTeam, $project, 'period' => 'custom', 'from' => '2026-11-01', 'to' => '2026-11-02']))
+    $params = [$user->currentTeam, $project, 'period' => 'custom', 'from' => '2026-11-01', 'to' => '2026-11-02'];
+    $this->actingAs($user)->get(route('issues', $params))
+        ->assertInertia(fn ($p) => $p->where('filters.status', 'open')->has('issues.data', 1)
+            ->where('issues.data.0.status', 'open')->where('counts.all', 3)->missing('filters.period'));
+    $this->get(route('issues', $params + ['status' => 'all']))
         ->assertInertia(fn ($p) => $p->where('filters.status', 'all')->has('issues.data', 3)->where('counts.all', 3)->missing('filters.period'));
 });
 

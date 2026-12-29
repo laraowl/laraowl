@@ -1,3 +1,4 @@
+import { instant, displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link, usePage, router } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import {
@@ -83,6 +84,7 @@ export function IssueTable({
     };
     baseUrl?: string;
 }) {
+    const displayZone = useDisplayZone();
     const { props }: any = usePage();
     const teamSlug = props.currentTeam?.slug || props.current_team?.slug;
     const projectSlug =
@@ -316,18 +318,42 @@ export function IssueTable({
                                     ? '—'
                                     : formatCompactNumber(issue.users_count)}
                             </TableCell>
-                            <TableCell className="hidden text-right text-xs whitespace-nowrap text-muted-foreground xl:table-cell">
+                            <TableCell
+                                title={
+                                    issue.created_at
+                                        ? displayTime(
+                                              issue.created_at,
+                                              displayZone,
+                                          ) +
+                                          ' ' +
+                                          displayZone
+                                        : undefined
+                                }
+                                className="hidden text-right text-xs whitespace-nowrap text-muted-foreground xl:table-cell"
+                            >
                                 {issue.created_at
                                     ? formatDistanceToNow(
-                                          new Date(issue.created_at),
+                                          instant(issue.created_at),
                                           { addSuffix: false },
                                       ).replace('about ', '')
                                     : '--'}
                             </TableCell>
-                            <TableCell className="text-right text-xs font-medium whitespace-nowrap text-foreground">
+                            <TableCell
+                                title={
+                                    issue.last_seen_at
+                                        ? displayTime(
+                                              issue.last_seen_at,
+                                              displayZone,
+                                          ) +
+                                          ' ' +
+                                          displayZone
+                                        : undefined
+                                }
+                                className="text-right text-xs font-medium whitespace-nowrap text-foreground"
+                            >
                                 {issue.last_seen_at
                                     ? formatDistanceToNow(
-                                          new Date(issue.last_seen_at),
+                                          instant(issue.last_seen_at),
                                           { addSuffix: false },
                                       ).replace('about ', '')
                                     : '--'}
