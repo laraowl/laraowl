@@ -1,4 +1,3 @@
-import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, usePage, Link } from '@inertiajs/react';
 
 import {
@@ -13,12 +12,14 @@ import {
 
 import { ActivityChart } from '@/components/activity-chart';
 import { ApplicationHealth } from '@/components/application-health';
+import { DependencyBanner } from '@/components/dependency-health';
 import { SdkSetup, SdkSetupCard } from '@/components/sdk-setup';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useLiveReload } from '@/hooks/use-live-reload';
 import AppLayout from '@/layouts/app-layout';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { appendMonitoringQuery } from '@/lib/monitoring-query';
 import { userMetadata } from '@/lib/user-metadata';
 import { cn, formatMicroSeconds, formatCompactNumber } from '@/lib/utils';
@@ -121,6 +122,10 @@ export default function Dashboard({
             <Head title={`Dashboard - ${currentProject?.name}`} />
 
             <div className="animate-in space-y-12 duration-700 fade-in">
+                <DependencyBanner
+                    count={props.dependencyCount}
+                    path={'/' + teamSlug + '/' + projectSlug}
+                />
                 <section
                     aria-label="Service overview"
                     className={cn(

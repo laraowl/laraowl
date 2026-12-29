@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\Team;
+use App\Services\Dependencies\Overview;
 use App\Services\IngestKeys;
 use App\Services\RecordService;
 use App\Services\TelemetryStore;
@@ -64,6 +65,7 @@ class RecordController extends Controller
         $canManage = request()->user()->can('manage', $project);
 
         return Inertia::render('dashboard/index', $data + [
+            'dependencyCount' => fn () => Overview::banner($project),
             'canManageProject' => $canManage,
             // An empty filter window does not mean the project needs to be connected.
             'sdkSetup' => fn () => $canManage && $data['total_requests'] === 0

@@ -85,6 +85,7 @@ Route::prefix('{current_team}/{project}')
 
         // Issues
         Route::get('issues', [IssueController::class, 'index'])->name('issues');
+        Route::post('issues/{issue}/dependency-mute', [IssueController::class, 'muteDependency'])->middleware('can:manage,project')->name('issues.dependency-mute');
         Route::get('issues/{issue}/security-activity', [IssueController::class, 'securityActivity'])->name('issues.security-activity');
         Route::get('issues/{issue}', [IssueController::class, 'show'])->name('issues.show');
         Route::patch('issues/bulk-status', [IssueController::class, 'bulkStatus'])->middleware('can:manage,project')->name('issues.bulk-status');

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\ProcessInbox;
 use App\Models\Project;
+use App\Services\Dependencies\Inventory;
 use App\Support\TelemetryPrivacy;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -18,6 +19,10 @@ final class DeliveryInbox
     public function accept(Project $project, array $records, ?string $batchId = null): void
     {
         app(TelemetryPolicy::class)->admit($project, count($records));
+        $records = Inventory::extract($project, $records);
+        if (! $records) {
+            return;
+        }
         $id = strtolower($batchId ?? (string) Str::uuid());
         $clean = (new TelemetryPrivacy(config('laraowl.intake.redact_keys', [])))->clean($records);
         if (config('queue.default') === 'sync') {

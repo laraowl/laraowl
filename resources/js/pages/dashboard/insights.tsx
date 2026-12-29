@@ -7,7 +7,10 @@ import {
     GitBranch,
     TriangleAlert,
 } from 'lucide-react';
+import { Package } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Dependencies } from '@/components/dependency-health';
+import type { Report } from '@/components/dependency-health';
 import { Overview } from '@/components/insights/overview';
 import type { OverviewData } from '@/components/insights/overview';
 import { field } from '@/components/insights/shared';
@@ -21,6 +24,7 @@ const tabs = [
     ['releases', 'Releases', GitBranch],
     ['comparisons', 'Comparisons', ArrowLeftRight],
     ['regressions', 'Regressions', TriangleAlert],
+    ['dependencies', 'Dependencies', Package],
 ] as const;
 
 type SecuritySummary = {
@@ -109,7 +113,17 @@ type Props = Filters &
               versions?: never;
               periods?: never;
           } & OverviewData)
-        | { tab: Exclude<Tab, 'overview'>; versions: Versions; periods?: never }
+        | {
+              tab: Exclude<Tab, 'overview' | 'dependencies'>;
+              versions: Versions;
+              periods?: never;
+          }
+        | {
+              tab: 'dependencies';
+              dependencies: Report;
+              periods?: never;
+              versions?: never;
+          }
         | { tab: 'comparisons'; periods: Periods; versions?: never }
     );
 
@@ -183,7 +197,7 @@ export default function Insights(props: Props) {
                 </header>
                 <nav
                     aria-label="Insight views"
-                    className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/30 p-1 sm:flex sm:gap-6 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:p-0"
+                    className="grid grid-cols-2 gap-1 rounded-xl border bg-muted/30 p-1 sm:flex sm:flex-wrap sm:gap-4 sm:rounded-none sm:border-0 sm:border-b sm:bg-transparent sm:p-0"
                 >
                     {tabs.map(([key, label, Icon]) => (
                         <Link
@@ -230,7 +244,9 @@ export default function Insights(props: Props) {
                         })}
                     </nav>
                 )}
-                {props.tab === 'overview' ? (
+                {props.tab === 'dependencies' ? (
+                    <Dependencies report={props.dependencies} path={path} />
+                ) : props.tab === 'overview' ? (
                     <>
                         <Overview {...props} href={href} />
                         {props.securitySummary && (

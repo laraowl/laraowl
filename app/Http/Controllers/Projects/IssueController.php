@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Team;
+use App\Services\Dependencies\Overview;
 use App\Services\IssueContext;
 use App\Services\IssueService;
 use App\Services\Releases;
@@ -56,6 +57,18 @@ class IssueController extends Controller
     /**
      * Display the specified issue.
      */
+    public function muteDependency(Request $request, Team $current_team, Project $project, Issue $issue)
+    {
+        abort_unless((int) $project->team_id === (int) $current_team->id && (int) $issue->project_id === (int) $project->id, 404);
+        $data = $request->validate(['days' => 'required|integer|in:1,7,30', 'reason' => 'required|string|max:180']);
+        $updated = DB::table('dependency_findings')->where('project_id', $project->id)->where('issue_id', $issue->id)->whereNull('resolved')
+            ->update(['muted_until' => now()->addDays((int) $data['days']), 'reason' => $data['reason']]);
+        abort_unless($updated, 404);
+        $issue->activities()->create(['type' => 'comment', 'user_id' => $request->user()->id, 'content' => 'Muted for '.$data['days'].' days. '.$data['reason']]);
+
+        return back();
+    }
+
     public function securityActivity(Request $request, Team $current_team, Project $project, Issue $issue): JsonResponse
     {
         abort_unless((int) $project->team_id === (int) $current_team->id, 404);
@@ -95,6 +108,7 @@ class IssueController extends Controller
         $since = now()->startOfDay()->subDays(13);
 
         return Inertia::render('projects/issues/show', [
+            'dependency' => Overview::detail($project, $issue),
             'canManageSecurity' => auth()->user()?->can('manage', $project) ?? false,
             'diagnostics' => $context,
             'chartContext' => [

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Projects;
 
 use App\Models\Project;
 use App\Models\Team;
+use App\Services\Dependencies\Overview;
 use App\Services\MonitoringInsights;
 use App\Services\Releases;
 use App\Services\SecurityPolicy;
@@ -18,7 +19,7 @@ final class InsightsController
     {
         $identity = ['nullable', 'string', 'regex:/\A[a-f0-9]{64}\z/'];
         $filters = $request->validate([
-            'tab' => ['sometimes', 'in:overview,releases,comparisons,regressions'],
+            'tab' => ['sometimes', 'in:overview,releases,comparisons,regressions,dependencies'],
             'hours' => ['integer', 'in:1,24,168,720'],
             'trace' => ['nullable', 'string', 'max:64'],
             'scope' => $identity, 'release' => $identity, 'base' => $identity,
@@ -31,6 +32,9 @@ final class InsightsController
         $hours = (int) ($filters['hours'] ?? 24);
         $props = ['securitySummary' => fn () => SecurityPolicy::summary($project), 'tab' => $tab, 'hours' => $hours, 'trace' => $filters['trace'] ?? null];
         $props += ['scope' => $filters['scope'] ?? null, 'release' => $filters['release'] ?? null, 'base' => $filters['base'] ?? null];
+        if ($tab === 'dependencies') {
+            return Inertia::render('dashboard/insights', $props + ['dependencies' => Overview::page($project, $request)]);
+        }
         if ($tab === 'overview') {
             return Inertia::render('dashboard/insights', $props + [
                 'report' => fn () => $insights->report($project, $filters['trace'] ?? null),

@@ -1,7 +1,7 @@
-import { instant, displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { formatDistanceToNow } from 'date-fns';
 import { ChevronRight } from 'lucide-react';
+import { DependencyIssue } from '@/components/dependency-health';
 import { IssueActivity } from '@/components/issue-activity';
 import { IssueInspector } from '@/components/issue-inspector';
 import type { IssueContext } from '@/components/issue-inspector';
@@ -10,6 +10,7 @@ import type { IssueReleases } from '@/components/issue-management';
 import { possibleCause } from '@/components/monitoring-analysis';
 import { Badge } from '@/components/ui/badge';
 import AppLayout from '@/layouts/app-layout';
+import { instant, displayTime, useDisplayZone } from '@/lib/display-time';
 
 export default function IssueShow({
     canManageSecurity = false,
@@ -122,30 +123,40 @@ export default function IssueShow({
                             </ul>
                         </section>
                     )}
-                    <IssueInspector
-                        base={'/' + teamSlug + '/' + projectSlug}
-                        diagnostics={diagnostics}
-                        issue={issue}
-                        releases={releaseInfo?.history}
-                        related={related}
-                        recordedAt={latestRecord?.created_at}
-                        payload={payload}
-                        exception={exception}
-                        feedback={
-                            security &&
-                            canManageSecurity &&
-                            issue.status === 'open'
-                                ? `/${teamSlug}/${projectSlug}/issues/${issue.issue_number}/false-positive`
-                                : undefined
-                        }
-                        requestLink={
-                            security &&
-                            latestRecord?.type === 'request' &&
-                            latestRecord.id
-                                ? `/${teamSlug}/${projectSlug}/records/${latestRecord.id}`
-                                : undefined
-                        }
-                    />
+                    {['runtime-eol', 'dependency-vulnerability'].includes(
+                        issue.type,
+                    ) ? (
+                        <DependencyIssue
+                            path={'/' + teamSlug + '/' + projectSlug}
+                            number={issue.issue_number}
+                            manage={canManageSecurity}
+                        />
+                    ) : (
+                        <IssueInspector
+                            base={'/' + teamSlug + '/' + projectSlug}
+                            diagnostics={diagnostics}
+                            issue={issue}
+                            releases={releaseInfo?.history}
+                            related={related}
+                            recordedAt={latestRecord?.created_at}
+                            payload={payload}
+                            exception={exception}
+                            feedback={
+                                security &&
+                                canManageSecurity &&
+                                issue.status === 'open'
+                                    ? `/${teamSlug}/${projectSlug}/issues/${issue.issue_number}/false-positive`
+                                    : undefined
+                            }
+                            requestLink={
+                                security &&
+                                latestRecord?.type === 'request' &&
+                                latestRecord.id
+                                    ? `/${teamSlug}/${projectSlug}/records/${latestRecord.id}`
+                                    : undefined
+                            }
+                        />
+                    )}
                     {issue.episode_start && (
                         <section
                             aria-label="Issue impact"

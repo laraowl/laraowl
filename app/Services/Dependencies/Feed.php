@@ -1,0 +1,277 @@
+<?php
+
+namespace App\Services\Dependencies;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+use ZipArchive;
+
+final class Feed
+{
+    private const BASE = 'https://storage.googleapis.com/osv-vulnerabilities/';
+
+    /** FIRST CVSS v3.0 / v3.1 base formula. Other versions remain unclassified. */
+    public static function severity(string $vector): string
+    {
+        $parts = explode('/', $vector);
+        if (! in_array(array_shift($parts), ['CVSS:3.0', 'CVSS:3.1'], true)) {
+            return 'unknown';
+        }
+        $m = [];
+        foreach ($parts as $p) {
+            $pair = explode(':', $p);
+            if (count($pair) !== 2 || isset($m[$pair[0]])) {
+                return 'unknown';
+            }
+            $m[$pair[0]] = $pair[1];
+        }
+        if (! in_array($m['S'] ?? null, ['C', 'U'], true)) {
+            return 'unknown';
+        }
+        $changed = $m['S'] === 'C';
+        $impact = ['N' => 0, 'L' => 0.22, 'H' => 0.56];
+        $weights = ['AV' => ['N' => 0.85, 'A' => 0.62, 'L' => 0.55, 'P' => 0.2], 'AC' => ['L' => 0.77, 'H' => 0.44],
+            'PR' => ['N' => 0.85, 'L' => $changed ? 0.68 : 0.62, 'H' => $changed ? 0.5 : 0.27], 'UI' => ['N' => 0.85, 'R' => 0.62],
+            'C' => $impact, 'I' => $impact, 'A' => $impact];
+        foreach ($weights as $key => $weight) {
+            if (! isset($weight[$m[$key] ?? ''])) {
+                return 'unknown';
+            }
+            $m[$key] = $weight[$m[$key]];
+        }
+        $iss = 1 - (1 - $m['C']) * (1 - $m['I']) * (1 - $m['A']);
+        $impact = $changed ? 7.52 * ($iss - 0.029) - 3.25 * ($iss - 0.02) ** 15 : 6.42 * $iss;
+        if ($impact <= 0) {
+            return 'unknown';
+        }
+        $base = ($changed ? 1.08 : 1) * ($impact + 8.22 * $m['AV'] * $m['AC'] * $m['PR'] * $m['UI']);
+        $score = ceil(round(min(10, $base), 5) * 10) / 10;
+
+        return match (true) {
+            $score >= 9 => 'critical',$score >= 7 => 'high',$score >= 4 => 'medium',default => 'low'
+        };
+    }
+
+    public static function fresh(string $eco): bool
+    {
+        return DB::table('dependency_feeds')->where('ecosystem', $eco)->where('failed', false)->where('synced_at', '>=', now()->subHours(24))->exists();
+    }
+
+    public static function sync(string $eco, ?string $file = null): void
+    {
+        if (! in_array($eco, Inventory::ECOSYSTEMS, true)) {
+            throw new RuntimeException('Unsupported ecosystem');
+        }
+        $temp = null;
+        try {
+            $cursor = DB::table('dependency_feeds')->where('ecosystem', $eco)->value('cursor');
+            $base = self::BASE.$eco.'/';
+            if (! $file && $cursor && ! (now()->dayOfWeek === 0 && now()->hour === 0)) {
+                $delta = [];
+                $csv = Http::timeout(45)->get($base.'modified_id.csv')->throw()->body();
+                if (! str_contains($csv, ',')) {
+                    throw new RuntimeException('Invalid OSV index');
+                }
+                foreach (explode("\n", $csv) as $line) {
+                    if (! trim($line)) {
+                        continue;
+                    }
+                    [$stamp,$id] = explode(',', trim($line), 2);
+                    if (strtotime($stamp) === false) {
+                        throw new RuntimeException('Invalid OSV timestamp');
+                    }
+                    if (strtotime($stamp) <= (int) $cursor) {
+                        continue;
+                    }
+                    if (! preg_match('/^[A-Za-z0-9_.-]{1,128}$/D', $id)) {
+                        throw new RuntimeException('Invalid OSV ID');
+                    }
+                    if (count($delta) > 80) {
+                        break;
+                    }
+                    $delta[$id] = strtotime($stamp);
+                }
+                if (count($delta) <= 80) {
+                    $records = [];
+                    foreach ($delta as $id => $stamp) {
+                        $record = Http::timeout(12)->get($base.$id.'.json')->throw()->json();
+                        if (($record['id'] ?? null) !== $id) {
+                            throw new RuntimeException('Unexpected OSV record');
+                        }
+                        $records[] = $record;
+                    }
+                    self::import($eco, $records, false);
+
+                    return;
+                }
+            }
+            if (! $file) {
+                $file = $temp = tempnam(sys_get_temp_dir(), 'owl-feed');
+                Http::timeout(180)->sink($file)->get($base.'all.zip')->throw();
+            }
+            if (! is_file($file) || filesize($file) > 300000000) {
+                throw new RuntimeException('Invalid advisory archive');
+            }
+            $zip = new ZipArchive;
+            if ($zip->open($file) !== true) {
+                throw new RuntimeException('Cannot open advisory archive');
+            }
+            try {
+                self::import($eco, (function () use ($zip) {
+                    for ($i = 0; $i < $zip->numFiles; $i++) {
+                        $stat = $zip->statIndex($i);
+                        if (! str_ends_with($stat['name'], '.json')) {
+                            continue;
+                        }
+                        if ($stat['size'] > 16000000) {
+                            throw new RuntimeException('Advisory too large');
+                        }
+                        yield json_decode($zip->getFromIndex($i), true, 64, JSON_THROW_ON_ERROR);
+                    }
+                })(), true);
+            } finally {
+                $zip->close();
+            }
+        } catch (\Throwable $e) {
+            DB::table('dependency_feeds')->updateOrInsert(['ecosystem' => $eco], ['failed' => true]);
+            throw $e;
+        } finally {
+            if ($temp) {
+                @unlink($temp);
+            }
+        }
+    }
+
+    /** Mirror the global index. No project identifiers or package names are sent. */
+    public static function packagist(): void
+    {
+        $key = ['ecosystem' => 'Composer'];
+        try {
+            $advisories = Http::acceptJson()->timeout(90)->get('https://packagist.org/api/security-advisories/', ['updatedSince' => 1])->throw()->json('advisories');
+            if (! is_array($advisories) || ! $advisories) {
+                throw new RuntimeException('Empty Packagist index');
+            }
+            DB::transaction(function () use ($advisories, $key) {
+                DB::table('dependency_advisories')->where($key)->delete();
+                $batch = [];
+                $count = 0;
+                foreach ($advisories as $package => $entries) {
+                    if (! is_array($entries) || ! is_string($package) || strlen($package) > 160) {
+                        throw new RuntimeException('Invalid Packagist package');
+                    }
+                    foreach ($entries as $a) {
+                        $id = $a['advisoryId'] ?? '';
+                        $constraint = $a['affectedVersions'] ?? null;
+                        if (! preg_match('/^PKSA-[a-zA-Z0-9-]+$/D', $id) || ! is_string($constraint) || ! $constraint) {
+                            throw new RuntimeException('Invalid Packagist advisory');
+                        }
+                        $aliases = array_values(array_filter([$a['cve'] ?? null, ...array_column($a['sources'] ?? [], 'remoteId')], fn ($v) => is_string($v) && preg_match('/^(CVE|GHSA)-[a-zA-Z0-9-]+$/D', $v)));
+                        $severity = strtolower($a['severity'] ?? 'unknown');
+                        if ($severity === 'moderate') {
+                            $severity = 'medium';
+                        }
+                        if (! isset(Matcher::RANK[$severity])) {
+                            $severity = 'unknown';
+                        }
+                        $summary = mb_substr($a['title'] ?? 'Packagist advisory', 0, 400);
+                        $batch[] = $key + ['package' => $package, 'advisory' => $id, 'data' => json_encode(compact('id', 'constraint', 'aliases', 'severity', 'summary'), JSON_THROW_ON_ERROR)];
+                        $count++;
+                        if (count($batch) >= 100) {
+                            DB::table('dependency_advisories')->insert($batch);
+                            $batch = [];
+                        }
+                    }
+                }
+                if (! $count) {
+                    throw new RuntimeException('No Packagist records');
+                }
+                if ($batch) {
+                    DB::table('dependency_advisories')->insert($batch);
+                }
+                DB::table('dependency_feeds')->updateOrInsert($key, ['failed' => false, 'synced_at' => now()]);
+                DB::table('dependency_instances')->where('ecosystem', 'Packagist')->update(['dirty' => true]);
+            });
+        } catch (\Throwable $e) {
+            DB::table('dependency_feeds')->updateOrInsert($key, ['failed' => true]);
+            throw $e;
+        }
+    }
+
+    public static function import(string $eco, iterable $rows, bool $full): void
+    {
+        DB::transaction(function () use ($eco, $rows, $full) {
+            $q = DB::table('dependency_advisories')->where('ecosystem', $eco);
+            $count = 0;
+            $pending = [];
+            $latest = 0;
+            if ($full) {
+                $q->delete();
+            }
+            foreach ($rows as $r) {
+                $id = $r['id'] ?? '';
+                if (! is_string($id) || ! preg_match('/^[a-zA-Z0-9_.-]{1,128}$/D', $id)) {
+                    throw new RuntimeException('Missing OSV identifier');
+                }
+                $latest = max($latest, strtotime($r['modified'] ?? '') ?: 0);
+                if (! $full) {
+                    (clone $q)->where('advisory', $id)->delete();
+                }
+                if (! empty($r['withdrawn'])) {
+                    continue;
+                }
+                $aliases = array_values(array_filter($r['aliases'] ?? [], fn ($a) => is_string($a) && preg_match('/^(CVE|GHSA|GO|RUSTSEC|PKSA)-[a-zA-Z0-9-]{1,110}$/D', $a)));
+                $severity = strtolower($r['database_specific']['severity'] ?? 'unknown');
+                if ($severity === 'moderate') {
+                    $severity = 'medium';
+                }
+                if (! in_array($severity, ['low', 'medium', 'high', 'critical'], true)) {
+                    $severity = 'unknown';
+                }
+                if ($severity === 'unknown') {
+                    foreach ($r['severity'] ?? [] as $score) {
+                        if (($score['type'] ?? '') === 'CVSS_V3' && is_string($score['score'] ?? null)) {
+                            $severity = self::severity($score['score']);
+                            if ($severity !== 'unknown') {
+                                break;
+                            }
+                        }
+                    }
+                }
+                $summary = mb_substr(trim($r['summary'] ?? $r['details'] ?? 'Published security advisory'), 0, 400);
+                foreach ($r['affected'] ?? [] as $a) {
+                    if (($a['package']['ecosystem'] ?? null) !== $eco) {
+                        continue;
+                    }
+                    $package = $a['package']['name'] ?? '';
+                    if (! $package || strlen($package) > 160) {
+                        continue;
+                    }
+                    $ranges = $a['ranges'] ?? [];
+                    $versions = $a['versions'] ?? [];
+                    $data = compact('id', 'aliases', 'severity', 'summary', 'ranges', 'versions');
+                    $pending[] = ['ecosystem' => $eco, 'package' => $package, 'advisory' => $id, 'data' => json_encode($data, JSON_THROW_ON_ERROR)];
+                    $count++;
+                    if (count($pending) >= 100) {
+                        DB::table('dependency_advisories')->insert($pending);
+                        $pending = [];
+                    }
+                }
+            }
+            if ($pending) {
+                DB::table('dependency_advisories')->insert($pending);
+            }
+            if ($full && ! $count) {
+                throw new RuntimeException('Empty OSV import');
+            }
+            $state = ['synced_at' => now(), 'failed' => false];
+            if ($latest) {
+                $state['cursor'] = (string) min(time(), $latest);
+            }
+            DB::table('dependency_feeds')->updateOrInsert(['ecosystem' => $eco], $state);
+            if ($full || $latest || $count) {
+                DB::table('dependency_instances')->where('ecosystem', $eco)->update(['dirty' => true]);
+            }
+        });
+    }
+}

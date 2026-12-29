@@ -1,5 +1,10 @@
 <?php
 
+use App\Services\Dependencies\Feed;
+use App\Services\Dependencies\Inventory;
+use App\Services\Dependencies\Lifecycle;
+use App\Services\Dependencies\Monitor;
+use App\Services\Dependencies\ReleaseSources;
 use App\Services\TelemetryPolicy;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -22,6 +27,8 @@ use App\Services\RequestReports;
 use App\Services\SecurityPolicy;
 use App\Services\SecurityWindows;
 use App\Services\TelemetryStore;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
@@ -138,3 +145,79 @@ Artisan::command('laraowl:expected-failure {project} {type} {name} {--remove}', 
     }, 3);
     $this->info('Updated expected failures for project '.$id.'.');
 })->purpose('Exclude a matching failure from new issues while retaining telemetry');
+
+Artisan::command('dependencies:sync {--ecosystem=} {--archive=}', function () {
+    $eco = $this->option('ecosystem');
+    $archive = $this->option('archive');
+    if ($archive && ! $eco) {
+        throw new InvalidArgumentException('Select the archive ecosystem');
+    }
+    $fail = false;
+    foreach ($eco ? [$eco] : Inventory::ECOSYSTEMS as $name) {
+        try {
+            Feed::sync($name, $archive);
+            $this->info("Updated $name");
+        } catch (Throwable $e) {
+            report($e);
+            $fail = true;
+            $this->error("Unable to update $name");
+        }
+    }
+
+    return $fail ? 1 : 0;
+});
+Artisan::command('dependencies:review {--all}', function () {
+    if ($this->option('all')) {
+        DB::table('dependency_instances')->update(['dirty' => true]);
+    }
+    $worker = app(Monitor::class);
+    $total = 0;
+    do {
+        $n = $worker->run();
+        $total += $n;
+    } while ($n === 200 && $total < 10000);
+    $this->info("Reviewed $total scopes");
+});
+Artisan::command('dependencies:packagist', function () {
+    Feed::packagist();
+    $this->info('Packagist advisories updated.');
+});
+
+Artisan::command('dependencies:lifecycle {--due}', function () {
+    $fail = false;
+    $sources = new ReleaseSources;
+    foreach (array_keys(ReleaseSources::OFFICIAL) as $product) {
+        foreach (['official', 'endoflife.date'] as $provider) {
+            try {
+                Lifecycle::sync($product, $provider, (bool) $this->option('due'), $sources);
+            } catch (Throwable $e) {
+                report($e);
+                $reason = match (true) {
+                    $e instanceof ConnectionException => 'connection failed after two attempts',
+                    $e instanceof RequestException => 'HTTP '.$e->response->status(),
+                    $e instanceof UnexpectedValueException => 'invalid release data',
+                    default => 'see application log',
+                };
+                $source = $provider === 'endoflife.date' && $sources->usingRepository() ? 'endoflife.date on GitHub' : $provider;
+                $this->error("Failed to update $product from $source ($reason). Existing data was left in place.");
+                $fail = true;
+            }
+        }
+    }
+
+    if ($sources->usingRepository()) {
+        $this->warn('Fallback: endoflife.date API unavailable. Using its GitHub repository for this run.');
+    }
+
+    return $fail ? 1 : 0;
+})->purpose('Refresh runtime and framework release and support information');
+
+if (config('dependencies.enabled')) {
+    Schedule::command('dependencies:review')->everyMinute()->withoutOverlapping(60)->runInBackground();
+    Schedule::command('dependencies:review --all')->dailyAt('00:15')->timezone('UTC')->withoutOverlapping(60)->runInBackground();
+    if (config('dependencies.sync')) {
+        Schedule::command('dependencies:sync')->hourlyAt(7)->withoutOverlapping(90)->runInBackground();
+        Schedule::command('dependencies:packagist')->twiceDaily(1, 13)->withoutOverlapping(60)->runInBackground();
+        Schedule::command('dependencies:lifecycle --due')->hourlyAt(3)->timezone('UTC')->withoutOverlapping(30)->runInBackground();
+    }
+}

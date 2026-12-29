@@ -68,7 +68,7 @@ export type Periods = {
     before: Period;
     after: Period;
 };
-export type Tab = 'overview' | 'releases' | 'comparisons' | 'regressions';
+export type Tab = 'dependencies' | 'overview' | 'releases' | 'comparisons' | 'regressions';
 export type Href = (
     tab: Tab,
     values?: Record<string, string | number | null | undefined>,
