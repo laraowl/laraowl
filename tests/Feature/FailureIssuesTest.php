@@ -2,6 +2,7 @@
 
 use App\Models\Project;
 use App\Services\IngestService;
+use App\Services\IssueContext;
 use Illuminate\Support\Str;
 
 it('opens one issue per terminal failure, reopens on regression and ignores replays', function () {
@@ -49,7 +50,7 @@ it('correlates failures with exception evidence in either delivery order', funct
         app(IngestService::class)->ingest($p, $batch);
     }
     $issue = $p->issues()->sole();
-    $context = App\Services\IssueContext::forIssue($p, $issue, $issue->records()->latest('id')->first());
+    $context = IssueContext::forIssue($p, $issue, $issue->records()->latest('id')->first());
     expect(array_sum(array_column($context['days'], 'count')))->toBe(1);
     expect($issue->occurrences_count)->toBe(1)->and($issue->records()->latest('id')->first()->type)->toBe('exception')
         ->and($p->records()->count())->toBe(2);

@@ -14,6 +14,9 @@ return [
     'scan_anomalies' => env('LARAOWL_SCAN_ANOMALIES', true),
     'queue_warning_size' => (int) env('LARAOWL_QUEUE_WARNING_SIZE', 500),
     'compress_ingest' => env('LARAOWL_COMPRESS_INGEST', true),
+    // Share expensive rolling request reports across workers, independently of dashboard refresh.
+    'report_sample_percent' => (int) env('LARAOWL_REPORT_SAMPLE_PERCENT', 0),
+    'requests_cache_seconds' => (int) env('LARAOWL_REQUESTS_CACHE_SECONDS', 5),
     'dashboard_cache_seconds' => (int) env('LARAOWL_DASHBOARD_CACHE_SECONDS', 0),
     'dashboard_cache_store' => env('LARAOWL_DASHBOARD_CACHE_STORE', 'redis'),
 

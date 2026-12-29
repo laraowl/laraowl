@@ -41,6 +41,6 @@ class RecordIpBucket extends Model
             return $query->whereBetween('bucket', [$from, strlen($to) === 10 ? $to.' 23:59:59.999999' : $to]);
         }
 
-        return $query->where('bucket', '>=', Record::periodStartsAt($period)->startOfHour());
+        return $query->where('bucket', '>=', Record::monitoringStart($period)->startOfHour());
     }
 }

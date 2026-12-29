@@ -6,6 +6,9 @@ use App\Models\User;
 use App\Services\IngestService;
 use App\Services\IntegrationService;
 use App\Services\MonitoringInsights;
+use App\Services\RecordService;
+use App\Services\RequestDays;
+use App\Services\RollupWriter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Inertia\Testing\AssertableInertia;
@@ -106,4 +109,39 @@ test('history includes more than the latest sample and queue snapshots stay scop
     expect($service->history($project, 24)['totals'])->toEqual(['requests' => 2002, 'errors' => 0, 'mean_ms' => 20, 'max_ms' => 20]);
     $this->travel(3)->minutes();
     expect($service->backlog($project)[0]['status'])->toBe('Stale');
+});
+
+test('insight slices combine timings by sample count and fall back for ambiguous or legacy routes', function () {
+    $project = Project::factory()->create();
+    $service = new class extends RecordService
+    {
+        public array $parts = [];
+
+        public function insightWindow(Project $project, string $start, string $end): ?array
+        {
+            return $this->parts;
+        }
+    };
+    app()->instance(RecordService::class, $service);
+    $insights = app(MonitoringInsights::class);
+    foreach ([[3, 100000, 0], [1, 500000, 1]] as $i => [$count, $duration, $errors]) {
+        $row = [
+            'count' => $count, 'count_duration' => $count, 'sum_duration' => $duration * $count,
+            'max_duration' => $duration, 'server_error_count' => $errors,
+        ] + array_fill_keys(RollupWriter::additiveColumns(), 0);
+        $service->parts[] = ['total' => $row, 'groups' => [$i => $row + [
+            'label' => 'GET', 'sublabel' => '/sample', 'stable_route' => true,
+        ]]];
+    }
+    $expected = ['requests' => 4, 'errors' => 1, 'mean_ms' => 200.0, 'max_ms' => 500.0];
+    $result = $insights->history($project, 24);
+    expect($result['totals'])->toEqual($expected)
+        ->and($result['routes'])->toEqual([['endpoint' => 'GET /sample'] + $expected]);
+    $group = $service->parts[0]['groups'][0];
+    $mixed = RequestDays::merge($group, ['sublabel' => '/other'] + $group);
+    expect($mixed['stable_route'])->toBeFalse();
+    $service->parts[0]['groups'][0] = $mixed;
+    expect($insights->history($project, 24)['totals']['requests'])->toBe(0);
+    unset($service->parts[0]['groups'][0]['stable_route']);
+    expect($insights->history($project, 24)['routes'])->toBe([]);
 });

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Issue;
 use App\Models\Project;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 final class Releases
@@ -116,7 +117,7 @@ final class Releases
         return self::query($project)
             ->when($start && $end, fn ($q) => $q->whereBetween('created_at', [$start, $end]))
             ->latest('created_at')->limit(50)->get(['created_at', 'name', 'service'])
-            ->map(fn ($r) => ['at' => \Carbon\Carbon::parse($r->created_at)->timestamp,
+            ->map(fn ($r) => ['at' => Carbon::parse($r->created_at)->timestamp,
                 'label' => ($r->service ? $r->service.' · ' : '').$r->name])->all();
     }
 

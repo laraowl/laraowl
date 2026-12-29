@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Services\CloudflareService;
 use App\Services\RecordService;
+use App\Services\Releases;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -32,7 +33,7 @@ class FirewallController extends Controller
         $isConfigured = $this->cloudflareService->checkHealth($project);
 
         return Inertia::render('projects/firewall/overview', [
-            'chartContext' => fn () => ['releases' => \App\Services\Releases::markers($project)],
+            'chartContext' => fn () => ['releases' => Releases::markers($project)],
             'isConfigured' => $isConfigured,
             'stats' => $isConfigured ? $this->getRealFirewallStats($project, $period) : [
                 'allowed' => 0, 'denied' => 0, 'challenged' => 0, 'logged' => 0, 'rate_limited' => 0,

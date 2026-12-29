@@ -35,7 +35,11 @@ class RecordService
             return $build();
         }
 
-        $key = "laraowl:dashboard:v4:{$project->team_id}:{$project->id}:{$period}";
+        if (($scope = $this->requestCacheScope($project)) === null) {
+            return $build();
+        }
+        $report = RequestReports::open($project, $scope, $period, 'dashboard', 'desc');
+        $key = "laraowl:dashboard:v7:{$report->id}:{$report->revision}:".now()->format('YmdHi');
         $result = null;
         try {
             $cache = Cache::store(config('laraowl.dashboard_cache_store', 'redis'));
@@ -44,7 +48,7 @@ class RecordService
             }
 
             $lock = $cache->lock($key.':refresh', 30);
-            $lock->betweenBlockedAttemptsSleepFor(30);
+            $lock->betweenBlockedAttemptsSleepFor(random_int(35, 80));
 
             return $lock->block(5, function () use ($cache, $key, $ttl, $build, &$result) {
                 $result = $cache->get($key);
@@ -92,18 +96,380 @@ class RecordService
      */
     public function getRequestStats(Project $project, ?string $period = null, ?string $from = null, ?string $to = null, string $sort = 'total', string $direction = 'desc'): array
     {
+        $sample = (int) config('laraowl.report_sample_percent', 0);
+        if ($sample <= 0 || random_int(1, 100) > $sample) {
+            return $this->requestStats($project, $period, $from, $to, $sort, $direction);
+        }
+
+        $started = hrtime(true);
+        $cpu = self::cpuTime();
+        try {
+            return $this->requestStats($project, $period, $from, $to, $sort, $direction);
+        } finally {
+            logger()->info('Request report resources', [
+                'project_id' => $project->id,
+                'period' => in_array($period, ['1h', '24h', '7d', '14d', '30d', 'custom'], true) ? $period : 'default',
+                'background' => app()->bound('reports.warming'),
+                'elapsed_ms' => round((hrtime(true) - $started) / 1e6, 2),
+                'php_cpu_ms' => $cpu === null ? null : round(self::cpuTime() - $cpu, 2),
+                'process_peak_bytes' => memory_get_peak_usage(true),
+            ]);
+        }
+    }
+
+    private static function cpuTime(): ?float
+    {
+        if (! function_exists('getrusage')) {
+            return null;
+        }
+        $usage = getrusage();
+
+        return ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1000
+            + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) / 1000;
+    }
+
+    private function requestStats(Project $project, ?string $period, ?string $from, ?string $to, string $sort, string $direction): array
+    {
         $allowedSorts = ['method', 'path', 'total', 'ok_count', 'client_error_count', 'server_error_count', 'avg_duration', 'p95_duration'];
         $sort = in_array($sort, $allowedSorts) ? $sort : 'total';
         $direction = $direction === 'asc' ? 'asc' : 'desc';
 
-        $overview = $this->rollupTotals($project, 'request', $period, $from, $to);
+        if ($period === 'custom' && $from && $to && $this->supportsDays()
+            && in_array($sort, ['total', 'ok_count', 'client_error_count', 'server_error_count', 'p95_duration'], true)
+            && ($scope = $this->requestCacheScope($project))) {
+            $start = Carbon::parse($from)->utc();
+            $end = Carbon::parse($to)->utc();
+            if (strlen($to) === 10) {
+                $end->endOfDay();
+            }
+            if ($start <= $end && $start->second === 0 && $start->diffInHours($end) <= 48) {
+                $dates = [];
+                for ($day = $start->copy()->startOfDay(); $day <= $end; $day->addDay()) {
+                    $dates[] = $day->toDateString();
+                }
+                $parts = RequestSlices::read($project, $scope.':'.$project->team_id,
+                    $start->toDateTimeString(), $end->toDateTimeString(), $dates,
+                    fn (...$args) => $this->sliceSource($project, ...$args), true);
+                if ($parts !== null) {
+                    return $this->combinedReport($project, $period, $from, $to, $sort, $direction,
+                        RequestDays::combine($parts));
+                }
+            }
+        }
 
-        $requests = $this->groupList(
+        $build = fn () => $this->dailyReport($project, $period, $from, $to, $sort, $direction)
+            ?? $this->requestReport($project, $period, $from, $to, $sort, $direction);
+        if ($period === 'custom' && $this->isPgsql() && ! DB::transactionLevel()) {
+            return DB::transaction(function () use ($build) {
+                DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+
+                return $build();
+            });
+        }
+        $ttl = min(30, (int) config('laraowl.requests_cache_seconds', 5));
+        if ($ttl <= 0 || DB::transactionLevel() || $from || $to || ! in_array($period, ['7d', '14d', '30d'], true)) {
+            return $build();
+        }
+
+        $page = Paginator::resolveCurrentPage();
+        $scope = $this->requestCacheScope($project);
+        if ($scope === null) {
+            return $build();
+        }
+        if ($page !== 1) {
+            return $build();
+        }
+        $report = RequestReports::open($project, $scope, $period, $sort, $direction);
+        $slot = now()->startOfMinute();
+        $minute = $slot->toDateTimeString();
+        $key = "laraowl:requests:v3:{$report->id}:{$report->revision}:".$slot->format('YmdHi');
+        $result = null;
+        try {
+            $cache = Cache::store();
+            $data = RequestReports::snapshot($report, $minute) ?? $cache->get($key);
+            if ($data === null) {
+                $lock = $cache->lock($key.':refresh', 35);
+                $lock->betweenBlockedAttemptsSleepFor(random_int(35, 80));
+                $data = $lock->block(15, function () use ($cache, $key, $ttl, $build, $report, $minute, &$result) {
+                    // A different worker may have finished while we waited for the lease.
+                    $fresh = DB::table('request_reports')->where('id', $report->id)->first();
+                    if ($fresh && $fresh->revision === $report->revision && ($stored = RequestReports::snapshot($fresh, $minute)) !== null) {
+                        return $stored;
+                    }
+
+                    return $cache->remember($key, $ttl, fn () => RequestReports::materialize($report, $minute, function () use ($build, &$result) {
+                        $result = $build();
+                        $rows = $result['requests'];
+
+                        // Share only scalar data. Rebuild pagination for the current request.
+                        return [
+                            'requests' => array_map(static fn ($row) => $row instanceof RecordGroupRollup
+                                ? $row->getAttributes() : (array) $row, $rows->items()),
+                            'total' => $rows->total(),
+                        ] + $result;
+                    }));
+                });
+            }
+        } catch (LockTimeoutException $e) {
+            // A second full scan would amplify the load while the first is still running.
+            abort(503, 'Report is still being calculated.', ['Retry-After' => '2']);
+        } catch (\RedisException|ConnectionException $e) {
+            return $result ?? $build();
+        }
+        $data['requests'] = new LengthAwarePaginator(array_map(static fn ($row) => (object) $row, $data['requests']), $data['total'], 20, $page,
+            ['path' => Paginator::resolveCurrentPath(), 'query' => request()->query()]);
+        unset($data['total']);
+
+        return $data;
+    }
+
+    protected function requestCacheScope(Project $project): ?string
+    {
+        return 'community';
+    }
+
+    // Aggregate the selected minutes once. Merge histogram counts, never averages or percentiles.
+    protected function requestBuckets(Project $project, string $period, ?string $from, ?string $to): Collection
+    {
+        $slot = $this->timeBucketSql($period, 'bucket');
+        $fields = [DB::raw("$slot as slot"), DB::raw('MAX(max_duration) as max_duration')];
+        foreach (RollupWriter::additiveColumns() as $key) {
+            $fields[] = DB::raw('SUM('.$this->col($key).') as '.$this->col($key));
+        }
+        $users = RecordUserBucket::query()->where('project_id', $project->id)->where('type', 'request')
+            ->forPeriod($period, $from, $to)->selectRaw("$slot as slot, COUNT(DISTINCT user_key) AS active_users")
+            ->groupBy('slot')->pluck('active_users', 'slot');
+
+        return RecordRollup::query()->where('project_id', $project->id)->where('type', 'request')
+            ->forPeriod($period, $from, $to)->select($fields)->groupBy('slot')->toBase()->get()
+            ->each(function ($row) use ($users) {
+                $row->active_users = $users[$row->slot] ?? 0;
+            });
+    }
+
+    public function insightWindow(Project $project, string $start, string $end): ?array
+    {
+        if (! $this->supportsDays() || ! ($scope = $this->requestCacheScope($project))) {
+            return null;
+        }
+        $dates = [];
+        $last = Carbon::parse($end)->startOfDay();
+        for ($day = Carbon::parse($start)->startOfDay(); $day <= $last; $day->addDay()) {
+            if (count($dates) >= 2) {
+                return null;
+            }
+            $dates[] = $day->toDateString();
+        }
+
+        return RequestSlices::read($project, $scope.':'.$project->team_id, $start, $end, $dates,
+            fn (...$args) => $this->sliceSource($project, ...$args), true);
+    }
+
+    public function refreshRequestDays(Project $project): int
+    {
+        if (! $this->supportsDays() || ! ($scope = $this->requestCacheScope($project))) {
+            return 0;
+        }
+
+        RequestSlices::refresh($project, $scope.':'.$project->team_id,
+            fn (...$args) => $this->sliceSource($project, ...$args));
+
+        return RequestDays::refresh($project, $scope.':'.$project->team_id,
+            fn (...$args) => $this->dailySource($project, ...$args));
+    }
+
+    private function supportsDays(): bool
+    {
+        return DB::getDriverName() === 'pgsql' && ! DB::transactionLevel() && function_exists('gzcompress')
+            && config('app.timezone') === 'UTC';
+    }
+
+    protected function dailySource(Project $project, string $start, string $end, array $dates): ?array
+    {
+        return DB::transaction(function () use ($project, $start, $end, $dates) {
+            DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+
+            // Keep sparse edges as independent index ranges in the same snapshot.
+            // An OR across weeks can otherwise scan every intervening minute.
+            if (count($dates) <= 3) {
+                DB::statement('SET LOCAL max_parallel_workers_per_gather = 0');
+                $parts = [];
+                foreach ($dates as $date) {
+                    $part = $this->readRequestDays($project, max($start, $date.' 00:00:00'),
+                        min($end, $date.' 23:59:59'), [$date]);
+                    if ($part === null) {
+                        return null;
+                    }
+                    $parts += $part;
+                }
+
+                return $parts;
+            }
+
+            return $this->readRequestDays($project, $start, $end, $dates);
+        });
+    }
+
+    protected function sliceSource(Project $project, string $start, string $end, array $dates, ?array $live): ?array
+    {
+        return DB::transaction(function () use ($project, $start, $end, $live) {
+            if (DB::transactionLevel() === 1) {
+                DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            }
+            DB::statement('SET LOCAL max_parallel_workers_per_gather = 0');
+            $pieces = [];
+            foreach ($live ?? [[$start, $end]] as [$from, $to]) {
+                $part = $this->readRequestDays($project, $from, $to, [], true);
+                if ($part === null) {
+                    return null;
+                }
+                $pieces += $part;
+            }
+
+            return $pieces;
+        });
+    }
+
+    private function readRequestDays(Project $project, string $start, string $end, array $dates, bool $slices = false): ?array
+    {
+        $result = [];
+        $base = fn ($table) => DB::table($table)->where('project_id', $project->id)->where('type', 'request')
+            ->whereBetween('bucket', [$start, $end])
+            ->when(count($dates) > 1, fn ($query) => $query->whereIn(DB::raw('bucket::date'), $dates));
+        $bucket = $slices
+            ? "date_trunc('hour', bucket) + (extract(minute from bucket)::int / 10) * interval '10 minutes'"
+            : 'bucket::date';
+        $fields = ["$bucket AS day", 'max(max_duration) AS max_duration', 'min(min_duration) AS min_duration'];
+        foreach (RollupWriter::additiveColumns() as $key) {
+            $fields[] = "sum($key) AS $key";
+        }
+        $metric = $slices ? 'array_to_json(array_agg(distinct user_key))' : 'count(distinct user_key)';
+        $users = $base('record_user_buckets')->selectRaw("$bucket AS day, $metric AS n")
+            ->groupBy('day')->pluck('n', 'day');
+        $select = implode(', ', $fields);
+        foreach ($base('record_rollups')->selectRaw($select)->groupBy('day')->get() as $row) {
+            $active = $users[$row->day] ?? 0;
+            if ($slices) {
+                $keys = $active ? json_decode($active, true, flags: JSON_THROW_ON_ERROR) : [];
+                if (count($keys) > 1000) {
+                    return null;
+                }
+                $result[$row->day]['users'] = $keys;
+                $active = count($keys);
+            }
+            $result[$row->day]['total'] = (array) $row + ['active_users' => $active];
+        }
+        // Only reuse a fingerprint aggregate in Insights if it represents one endpoint.
+        if ($slices) {
+            $select .= ', (min(label) = max(label) AND min(sublabel) = max(sublabel)
+                AND count(label) = count(*) AND count(sublabel) = count(*)) AS stable_route';
+        }
+        $rows = $base('record_group_rollups')
+            ->selectRaw($select.', group_key AS hash, max(label) AS label, max(sublabel) AS sublabel, max(last_seen_at) AS last_seen')
+            ->groupBy('day', 'group_key')->limit(5001)->get();
+        if ($rows->count() > 5000) {
+            return null;
+        }
+        foreach ($rows as $row) {
+            $result[$row->day]['groups'][] = (array) $row;
+        }
+
+        return $result;
+    }
+
+    protected function dailyReport(Project $project, ?string $period, ?string $from, ?string $to, string $sort, string $direction): ?array
+    {
+        if ($from || $to || ! in_array($period, ['7d', '14d', '30d'], true)
+            || ! in_array($sort, ['total', 'ok_count', 'client_error_count', 'server_error_count', 'p95_duration'], true)
+            || ! $this->supportsDays() || ! ($scope = $this->requestCacheScope($project))) {
+            return null;
+        }
+        $days = RequestDays::read($project, $scope.':'.$project->team_id, $period,
+            fn ($from, $to, $dates) => RequestSlices::read($project, $scope.':'.$project->team_id,
+                $from, $to, $dates, fn (...$args) => $this->sliceSource($project, ...$args))
+                ?? $this->dailySource($project, $from, $to, $dates));
+        if ($days === null) {
+            return null;
+        }
+
+        return $this->combinedReport($project, $period, null, null, $sort, $direction, $days);
+    }
+
+    protected function combinedReport(Project $project, string $period, ?string $from, ?string $to, string $sort, string $direction, array $days): array
+    {
+        [$series, $groups] = $days;
+        $rows = [];
+        foreach ($groups as $group) {
+            $row = (object) $group;
+            $row->total = $row->count;
+            $row->avg_duration = $row->count_duration ? round($row->sum_duration / $row->count_duration, 2) : 0.0;
+            $row->p95_duration = $this->p95Duration($row);
+            unset($row->count, $row->day, $row->stable_route);
+            $rows[] = $row;
+        }
+        usort($rows, static fn ($a, $b) => (($a->$sort <=> $b->$sort) * ($direction === 'asc' ? 1 : -1)) ?: strcmp($a->hash, $b->hash));
+        $page = Paginator::resolveCurrentPage();
+        $list = new LengthAwarePaginator(array_slice($rows, ($page - 1) * 20, 20), count($rows), 20, $page,
+            ['path' => Paginator::resolveCurrentPath(), 'query' => request()->query()]);
+
+        return $this->requestReport($project, $period, $from, $to, $sort, $direction, $series, $list);
+    }
+
+    private function requestSummary(Project $project, string $period, ?string $from, ?string $to, ?array $days = null): array
+    {
+        $keys = RollupWriter::additiveColumns();
+        $totals = (object) array_fill_keys($keys, 0);
+        $totals->max_duration = 0;
+        $points = collect();
+        $read = fn () => $this->requestBuckets($project, $period, $from, $to);
+        if ($days !== null) {
+            $buckets = $days;
+        } elseif ($period === 'custom' && $from && $to && ! DB::transactionLevel()
+            && (int) config('laraowl.requests_cache_seconds', 5) > 0
+            && Carbon::parse($from)->diffInHours(Carbon::parse($to), true) <= 48
+            && ($scope = $this->requestCacheScope($project)) !== null) {
+            $buckets = RequestReports::hourly($project, $scope, $from, $to,
+                fn () => $read()->map(static fn ($row) => (array) $row)->all());
+        } else {
+            $buckets = $read();
+        }
+        foreach ($buckets as $bucket) {
+            $row = (object) $bucket;
+            foreach ($keys as $key) {
+                $totals->$key += $row->$key;
+            }
+            $totals->max_duration = max($totals->max_duration, $row->max_duration ?? 0);
+            $points[$row->slot] = [
+                'duration_count' => (int) $row->count_duration, 'duration_sum' => (float) $row->sum_duration,
+                'minute' => $row->slot, 'total' => (int) $row->count, 'ok' => (int) $row->ok_count,
+                'client_error' => (int) $row->client_error_count, 'server_error' => (int) $row->server_error_count,
+                'avg_duration' => round($this->avgDuration($row), 2), 'hits' => (int) $row->hits,
+                'misses' => (int) $row->misses, 'writes' => (int) $row->writes, 'active_users' => (int) $row->active_users,
+                'total_requests' => (int) $row->count, 'authed' => (int) $row->authed_count,
+                'guest' => max(0, (int) $row->count - (int) $row->authed_count),
+            ];
+        }
+        $totals->ok = $totals->ok_count;
+        $totals->server_error = $totals->server_error_count;
+        $totals->client_error = $totals->client_error_count;
+
+        return [$totals, $this->fillTimeSeriesGaps($points, $period, $from, $to)];
+    }
+
+    protected function requestReport(Project $project, ?string $period, ?string $from, ?string $to, string $sort, string $direction, ?array $days = null, ?LengthAwarePaginator $list = null): array
+    {
+        if (in_array($period, ['7d', '14d', '30d', 'custom'], true)) {
+            [$overview, $series] = $this->requestSummary($project, $period, $from, $to, $days);
+        } else {
+            $overview = $this->rollupTotals($project, 'request', $period, $from, $to);
+        }
+
+        $requests = ($list ?? $this->groupList(
             $project, 'request', $period, $from, $to,
             sort: $sort,
             direction: $direction,
             sortMap: ['method' => 'label', 'path' => 'sublabel'],
-        )->through(function ($row) {
+        ))->through(function ($row) {
             $row->method = $row->label;
             $row->path = $row->sublabel;
 
@@ -113,7 +479,7 @@ class RecordService
         return [
             'requests' => $requests,
             'latency' => ['p50' => $this->p95Duration($overview, 0.50), 'p95' => $this->p95Duration($overview), 'p99' => $this->p95Duration($overview, 0.99)],
-            'timeSeries' => $this->getDetailedTimeSeries($project, 'request', $period, $from, $to),
+            'timeSeries' => $series ?? $this->getDetailedTimeSeries($project, 'request', $period, $from, $to),
             'overview' => [
                 'ok' => (int) $overview->ok,
                 'client_error' => (int) $overview->client_error,
@@ -158,21 +524,24 @@ class RecordService
      */
     public function getDashboardStats(Project $project, ?string $period = null, ?string $from = null, ?string $to = null): array
     {
-        $requestStats = $this->rollupTotals($project, 'request', $period, $from, $to);
-        $start = $period === 'custom' ? Carbon::parse($from) : Record::periodStartsAt($period)->startOfMinute();
-        $finish = $period === 'custom' ? Carbon::parse($to)->endOfDay()->addMicrosecond() : now()->startOfMinute();
+        $current = $this->dashboardTotals($project, $period, $from, $to);
+        $requestStats = $current['request'];
+        $start = $period === 'custom' ? Carbon::parse($from) : Record::monitoringStart($period);
+        $finish = $period === 'custom' ? Carbon::parse($to)->endOfDay()->addMicrosecond() : now()->startOfMinute()->addMinute();
         $priorStart = $start->copy()->subSeconds((int) $start->diffInSeconds($finish))->toDateTimeString();
         $priorEnd = $start->copy()->subSecond()->toDateTimeString();
-        $previous = $this->rollupTotals($project, 'request', 'custom', $priorStart, $priorEnd);
-        $exceptionStats = $this->rollupTotals($project, 'exception', $period, $from, $to);
-        $jobStats = $this->rollupTotals($project, ['job-attempt', 'queued-job'], $period, $from, $to);
+        $prior = $this->dashboardTotals($project, 'custom', $priorStart, $priorEnd, true);
+        $previous = $prior['request'];
+        $exceptionStats = $current['exception'];
+        $jobStats = $current['jobs'];
 
         $healthInsights = null;
         if ($requestStats->total > 0) {
             $end = $period === 'custom' ? $finish->copy()->subSecond() : now();
-            $queries = $this->rollupTotals($project, 'query', $period, $from, $to);
-            $priorJobs = $jobStats->total > 0
-                ? $this->rollupTotals($project, ['job-attempt', 'queued-job'], 'custom', $priorStart, $priorEnd)
+            $queries = $current['query'];
+            // A previous jobs signal can disappear completely in the current window.
+            $priorJobs = $previous->total >= 20 || $previous->count_duration >= 20 || $jobStats->total >= 20
+                ? $prior['jobs']
                 : null;
             $healthInsights = [
                 'previous' => [
@@ -188,7 +557,10 @@ class RecordService
             ];
         }
 
-        $impactedUsers = $this->topUsers($project, 'exception', 'error_count', $period, $from, $to);
+        $hasExceptions = (int) $exceptionStats->total > 0;
+        $impactedUsers = $hasExceptions
+            ? $this->topUsers($project, 'exception', 'error_count', $period, $from, $to)
+            : collect();
         $activeUsers = $this->topUsers($project, 'request', 'request_count', $period, $from, $to);
 
         $authCount = (int) ($activeUsers->first()?->distinct_total ?? 0);
@@ -201,7 +573,7 @@ class RecordService
         return [
             'healthInsights' => $healthInsights,
             'previous_requests' => (int) $previous->total,
-            'chartContext' => $this->chartContext($project, 'dashboard', $period ?? '1h', $from, $to, $previous),
+            'chartContext' => $this->chartContext($project, 'dashboard', $period ?? '1h', $from, $to, $previous, (int) $prior['exception']->total),
             'total_requests' => (int) $requestStats->total,
             'request_breakdown' => [
                 'ok' => (int) $requestStats->ok,
@@ -237,7 +609,9 @@ class RecordService
                     'last_seen_at',
                 ]),
             'timeSeries' => $this->getDetailedTimeSeries($project, 'request', $period, $from, $to),
-            'exceptionTimeSeries' => $this->getDetailedTimeSeries($project, 'exception', $period, $from, $to),
+            'exceptionTimeSeries' => $hasExceptions
+                ? $this->getDetailedTimeSeries($project, 'exception', $period, $from, $to)
+                : $this->fillTimeSeriesGaps(collect(), $period ?: '1h', $from, $to),
             'job_stats' => [
                 'total' => (int) $jobStats->total,
                 'processed' => (int) $jobStats->ok,
@@ -877,7 +1251,7 @@ class RecordService
     }
 
     /** Compare adjacent windows through the same rollup provider as the page. */
-    public function chartContext(Project $project, string $page, string $period, ?string $from, ?string $to, ?object $prior = null): array
+    public function chartContext(Project $project, string $page, string $period, ?string $from, ?string $to, ?object $prior = null, ?int $priorExceptions = null): array
     {
         $type = match ($page) {
             'dashboard', 'projects/users', 'projects/requests' => 'request',
@@ -899,6 +1273,9 @@ class RecordService
             $end = Carbon::parse($to)->startOfDay()->addDay();
         } else {
             $end = now()->startOfMinute();
+            if ($type !== 'uptime') {
+                $end->addMinute();
+            }
             $start = $end->copy()->subMinutes(['1h' => 60, '24h' => 1440, '7d' => 10080, '14d' => 20160, '30d' => 43200][$period]);
         }
         $before = $start->copy()->subSeconds($end->timestamp - $start->timestamp);
@@ -910,7 +1287,7 @@ class RecordService
                 $previous['response_time'] = $this->previousUptime($project, $before->timestamp, $until->timestamp);
             }
         } else {
-            $row = $prior ?? $this->rollupTotals($project, $type, 'custom', $before->toDateTimeString(), $until->toDateTimeString());
+            $row = $prior ?? $this->comparisonTotals($project, $type, $before->toDateTimeString(), $until->toDateTimeString());
             if ($row->total > 0) {
                 $previous = ['total' => (int) $row->total,
                     'avg_duration' => $row->count_duration ? $this->avgDuration($row) / 1000 : null,
@@ -922,13 +1299,23 @@ class RecordService
         }
 
         if ($page === 'dashboard') {
-            $previous['exceptions'] = $this->rollupCount($project, 'exception', 'custom', $before->toDateTimeString(), $until->toDateTimeString());
+            $previous['exceptions'] = $priorExceptions ?? $this->rollupCount($project, 'exception', 'custom', $before->toDateTimeString(), $until->toDateTimeString());
         } elseif ($type === 'exception') {
             $previous['exceptions'] = $previous['total'] ?? null;
         }
 
         return ['releases' => $releases, 'previous' => $previous,
             'baseline' => $before->format('Y-m-d H:i').' – '.$until->format('Y-m-d H:i')];
+    }
+
+    // Chart comparisons do not consume the latency histogram or route metadata.
+    protected function comparisonTotals(Project $project, string $type, string $from, string $to): object
+    {
+        return DB::table('record_rollups')->where('project_id', $project->id)
+            ->where('type', $type)->whereBetween('bucket', [$from, $to])
+            ->selectRaw('COALESCE(SUM('.$this->col('count').'), 0) AS total,
+                SUM(sum_duration) AS sum_duration, SUM(count_duration) AS count_duration, SUM(hits) AS hits')
+            ->first();
     }
 
     protected function previousUptime(Project $project, int $since, int $until): ?float
@@ -967,25 +1354,33 @@ class RecordService
                 DB::raw('SUM('.$this->col('sum_duration').') / NULLIF(SUM('.$this->col('count_duration').'), 0) as avg_duration'),
             ])
             ->groupBy('minute')
-            ->get();
+            ->toBase()->get();
 
         $userBucket = $groupsByMinute ? $this->col('bucket') : $bucket;
 
+        // PostgreSQL request buckets are stored per minute. Count each user
+        // once per chart hour even if they were present in many minutes.
+        $minuteUsers = $type === 'request' && $this->isPgsql();
+        if ($minuteUsers && $groupsByMinute) {
+            $userBucket = "date_trunc('hour', bucket)";
+        }
         $activeUsers = RecordUserBucket::query()
             // The unique key covers the full hourly count without reading user payloads.
             ->when(DB::connection()->getDriverName() === 'mysql', fn ($query) => $query->forceIndex('record_user_buckets_unique'))
             ->where('project_id', $project->id)
             ->where('type', $type)
-            ->forPeriod($period, $from, $to)
+            ->when($minuteUsers && $period !== 'custom',
+                fn ($q) => $q->where('bucket', '>=', Record::monitoringStart($period)),
+                fn ($q) => $q->forPeriod($period, $from, $to))
             ->select([
                 DB::raw("{$userBucket} as slot"),
                 // One row per project, type, hour and user. Longer slots can repeat users.
-                DB::raw($groupsByMinute ? 'COUNT(*) as active_users' : 'COUNT(DISTINCT '.$this->col('user_key').') as active_users'),
+                DB::raw($groupsByMinute && ! $minuteUsers ? 'COUNT(*) as active_users' : 'COUNT(DISTINCT '.$this->col('user_key').') as active_users'),
             ])
             ->groupBy('slot')
-            ->get()
+            ->toBase()->get()
             ->mapWithKeys(fn ($row) => [
-                $groupsByMinute ? Carbon::parse($row->slot)->format('Y-m-d H') : $row->slot => (int) $row->active_users,
+                $groupsByMinute ? substr($row->slot, 0, 13) : $row->slot => (int) $row->active_users,
             ]);
 
         $results = $results->mapWithKeys(function ($row) use ($activeUsers, $groupsByMinute) {
@@ -1045,9 +1440,8 @@ class RecordService
             'custom' => (int) $start->diffInHours($end) + 1,
             '1h' => 60,
             '24h' => 1440,
-            '7d' => 7,
-            '14d' => 14,
-            '30d' => 30,
+            // A rolling week can span two partial days and six whole ones.
+            '7d', '14d', '30d' => (int) Record::monitoringStart($period)->startOfDay()->diffInDays($now->copy()->startOfDay()) + 1,
             default => 60,
         };
 
@@ -1092,7 +1486,9 @@ class RecordService
                 $unit === 'day' ? 0 : (int) $time->format('H'),
                 $unit === 'minute' ? (int) $time->format('i') : 0,
             )->getTimestamp();
-            $data[$i]['end'] = $data[$i]['at'] + match ($unit) { 'day' => 86400, 'hour' => 3600, default => 60 };
+            $data[$i]['end'] = $data[$i]['at'] + match ($unit) {
+                'day' => 86400, 'hour' => 3600, default => 60
+            };
         }
 
         return $data;
@@ -1400,7 +1796,7 @@ class RecordService
      *
      * @param  string|list<string>  $types
      */
-    protected function rollupTotals(Project $project, string|array $types, ?string $period = null, ?string $from = null, ?string $to = null): object
+    private function totalColumns(): array
     {
         $sum = fn (string $column, string $alias) => DB::raw('COALESCE(SUM('.$this->col($column).'), 0) as '.$alias);
 
@@ -1424,12 +1820,40 @@ class RecordService
             $columns[] = $sum($column, $column);
         }
 
+        return $columns;
+    }
+
+    protected function rollupTotals(Project $project, string|array $types, ?string $period = null, ?string $from = null, ?string $to = null): object
+    {
         return RecordRollup::query()
             ->where('project_id', $project->id)
             ->whereIn('type', (array) $types)
             ->forPeriod($period, $from, $to)
-            ->select($columns)
+            ->select($this->totalColumns())
             ->first();
+    }
+
+    protected function dashboardTotals(Project $project, ?string $period, ?string $from, ?string $to, bool $previous = false): array
+    {
+        $types = ['request', 'job-attempt', 'queued-job', 'exception'];
+        if (! $previous) {
+            $types[] = 'query';
+        }
+        $group = "CASE WHEN type IN ('job-attempt', 'queued-job') THEN 'jobs' ELSE type END";
+        $rows = RecordRollup::query()->where('project_id', $project->id)
+            ->whereIn('type', $types)->forPeriod($period, $from, $to)
+            ->select($this->totalColumns())->selectRaw("$group AS signal")
+            ->groupByRaw($group)->toBase()->get();
+
+        return $this->dashboardSignals($rows);
+    }
+
+    protected function dashboardSignals(Collection $rows): array
+    {
+        $empty = (object) (array_fill_keys(['total', 'ok', 'client_error', 'server_error', 'neutral',
+            'authed', 'sum_duration', 'count_duration'], 0) + ['min_duration' => null, 'max_duration' => null]);
+
+        return $rows->keyBy('signal')->all() + array_fill_keys(['request', 'jobs', 'query', 'exception'], $empty);
     }
 
     /**
@@ -1535,7 +1959,9 @@ class RecordService
         $groups = RecordGroupRollup::query()
             ->where('project_id', $project->id)
             ->whereIn('type', (array) $types)
-            ->forPeriod($period, $from, $to)
+            ->when($types === 'request' && $this->isPgsql() && $period !== 'custom',
+                fn ($q) => $q->where('bucket', '>=', Record::monitoringStart($period)),
+                fn ($q) => $q->forPeriod($period, $from, $to))
             ->select($columns)
             ->groupBy('group_key')
             ->when($orderBy === 'p95_duration',
@@ -1543,12 +1969,17 @@ class RecordService
                 fn ($q) => $q->orderBy($orderBy, $direction))
             ->orderBy('group_key');
 
-        return $this->paginateWithKnownTotal(
-            $groups,
-            $this->distinctGroups($project, $types, $period, $from, $to),
-            perPage: 20,
-        )
+        $page = Paginator::resolveCurrentPage();
+        $items = $groups->addSelect(DB::raw('COUNT(*) OVER () AS group_total'))->forPage($page, 20)->get();
+        $total = $items->isEmpty()
+            ? ($page === 1 ? 0 : $this->distinctGroups($project, $types, $period, $from, $to))
+            : (int) $items->first()->group_total;
+
+        return (new LengthAwarePaginator($items, $total, 20, $page, [
+            'path' => Paginator::resolveCurrentPath(), 'query' => request()->query(),
+        ]))
             ->through(function ($row) {
+                unset($row->group_total);
                 $row->p95_duration = $this->p95Duration($row);
                 $row->avg_duration = round((float) $row->avg_duration, 2);
 
@@ -1567,7 +1998,9 @@ class RecordService
         $users = RecordUserBucket::query()
             ->where('project_id', $project->id)
             ->where('type', $type)
-            ->forPeriod($period, $from, $to)
+            ->when($type === 'request' && $this->isPgsql() && $period !== 'custom',
+                fn ($q) => $q->where('bucket', '>=', Record::monitoringStart($period)),
+                fn ($q) => $q->forPeriod($period, $from, $to))
             ->select([
                 DB::raw($this->col('user_key').' as user_id'),
                 DB::raw($this->col('user_key').' as user_identifier'),

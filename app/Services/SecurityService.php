@@ -4,8 +4,8 @@ namespace App\Services;
 
 use App\Models\Project;
 use App\Models\Record;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class SecurityService
 {
@@ -390,6 +390,7 @@ class SecurityService
     private function window(Project $project, string $ip, string $kind, int $seconds, int $points, int $limit): int
     {
         $key = 'sec2:'.$project->id.':'.$kind.':'.hash('sha256', $ip);
+
         return (new SecurityWindows)->change($key, $seconds, function (array &$entries) use ($seconds, $points, $limit) {
             $now = now()->timestamp;
             $entries = array_filter($entries, fn ($time) => $time > $now - $seconds);

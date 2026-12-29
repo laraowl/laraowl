@@ -1,10 +1,15 @@
 <?php
 
 use App\Enums\TeamRole;
+use App\Http\Middleware\CheckOnboarding;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\AlertService;
 use App\Services\IngestService;
 use App\Services\RecordService;
+use App\Services\Releases;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 test('a full UTC day includes the final minute, distinguishes people from requests and sorts by percentile', function () {
     $project = Project::factory()->create();
@@ -109,13 +114,13 @@ test('all issue statuses survive a custom global date filter', function () {
 
 test('release measurements distinguish missing values and replayed requests', function () {
     $project = Project::factory()->create();
-    $key = (string) Illuminate\Support\Str::uuid();
+    $key = (string) Str::uuid();
     $rows = array_map(fn ($n) => ['t' => 'request', 'deploy' => 'build17', 'status_code' => 200, 'duration' => $n * 1000]
         + ($n === 3 ? [] : ['queries' => $n === 1 ? 0 : 4, 'peak_memory_usage' => 2097152]), [1, 2, 3]);
     foreach ([1, 2] as $_) {
         app(IngestService::class)->ingest($project, $rows, $key);
     }
-    $r = App\Services\Releases::report($project, null)['items'][0];
+    $r = Releases::report($project, null)['items'][0];
     expect($r['requests'])->toBe(3)->and($r['timed'])->toBe(3)->and($r['p50'])->toEqual(2)
         ->and($r['p99'])->toEqual(3)->and($r['queries_samples'])->toBe(2)->and($r['queries'])->toEqual(2)
         ->and($r['peak_memory_usage'])->toEqual(2);
@@ -127,11 +132,11 @@ test('related notifications retain issues and respect priority, release and expi
     $send = function ($n, $priority = 'medium', $release = 'v1') use ($project) {
         $issue = $project->issues()->create(['hash' => "error-$n", 'title' => 'Database exception', 'type' => 'exception', 'message' => 'Connection refused', 'status' => 'open', 'occurrences_count' => 1]);
         $issue->forceFill(['root_key' => hash('sha256', 'root'), 'last_release' => hash('sha256', $release), 'priority' => $priority])->save();
-        app(App\Services\AlertService::class)->notifyNewIssue($issue);
+        app(AlertService::class)->notifyNewIssue($issue);
     };
     $send(1);
     $send(2);
-    $inbox = fn () => Illuminate\Support\Facades\DB::table('alert_deliveries')->where('transport', 'inbox')->count();
+    $inbox = fn () => DB::table('alert_deliveries')->where('transport', 'inbox')->count();
     expect($inbox())->toBe(1)->and($project->issues()->count())->toBe(2);
     $this->assertDatabaseHas('alert_deliveries', ['channel' => 'Grouped']);
     $send(3, 'critical');
@@ -207,6 +212,24 @@ test('dashboard only compares adequately sampled releases within the same servic
     expect($read()['signals'])->toBe(['Error rate']);
 });
 
+test('rolling charts and health compare disjoint windows including the current minute', function (string $period, int $minutes) {
+    $project = Project::factory()->create();
+    $end = now()->startOfDay()->addHours(12)->addSeconds(30);
+    foreach ([$minutes, $minutes - 1, 0] as $age) {
+        $this->travelTo($end->copy()->subMinutes($age));
+        app(IngestService::class)->ingest($project, [[
+            't' => 'request', 'method' => 'GET', 'route_path' => '/sample',
+            'duration' => 20000, 'status_code' => $age === $minutes ? 500 : 200,
+        ]]);
+    }
+    $data = app(RecordService::class)->getDashboardStats($project, $period);
+    expect($data['total_requests'])->toBe(2)
+        ->and(array_sum(array_column($data['timeSeries'], 'total')))->toBe(2)
+        ->and($data['request_breakdown']['server_error'])->toBe(0)
+        ->and($data['healthInsights']['previous']['requests'])->toBe(1)
+        ->and($data['healthInsights']['previous']['errors'])->toBe(1);
+})->with([['1h', 60], ['24h', 1440], ['7d', 10080], ['14d', 20160], ['30d', 43200]]);
+
 test('list and detail filters reject malformed inputs and oversized custom periods', function () {
     $owner = User::factory()->create();
     $team = $owner->currentTeam;
@@ -226,7 +249,19 @@ test('a project link checks the destination team even if the current team is emp
     $member = User::factory()->create();
     $team->members()->attach($member, ['role' => TeamRole::Member->value]);
     $url = "/$team->slug/$project->slug/dashboard";
-    $this->withMiddleware(\App\Http\Middleware\CheckOnboarding::class);
+    $this->withMiddleware(CheckOnboarding::class);
     $this->actingAs($member)->get($url)->assertOk();
     $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
+});
+
+test('a missing current queue does not erase the previous health signal', function () {
+    $project = Project::factory()->create();
+    $ingest = app(IngestService::class);
+    $requests = array_fill(0, 25, ['t' => 'request', 'status_code' => 200, 'method' => 'GET', 'route_path' => '/orders', 'duration' => 20000]);
+    $ingest->ingest($project, array_merge($requests, array_fill(0, 25, ['t' => 'job-attempt', 'name' => 'Test', 'status' => 'failed'])));
+    $this->travel(75)->minutes();
+    $ingest->ingest($project, $requests);
+    $data = app(RecordService::class)->getDashboardStats($project, '1h');
+    expect($data['healthInsights']['previous']['jobs'])->toBe(25)
+        ->and($data['job_stats']['total'])->toBe(0);
 });

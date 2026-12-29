@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Events\TelemetryBatchRecorded;
+use App\Models\Issue;
 use App\Models\Project;
 use App\Models\Record;
 use App\Models\RecordRollup;
@@ -290,7 +291,7 @@ class IngestService
         return ExceptionIdentity::keys($data);
     }
 
-    protected function handleException(Project $project, Record $record, string $group, ?string $root): \App\Models\Issue
+    protected function handleException(Project $project, Record $record, string $group, ?string $root): Issue
     {
         $issue = app(IssueImpact::class)->record($project, $record, $group, $root,
             'exception', $record->payload['class'], (string) $record->payload['message']);

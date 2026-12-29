@@ -66,6 +66,7 @@ final class DeliveryOutbox
             $ok = true;
             if (! $alert) {
                 if ($project = Project::find($row->project_id)) {
+                    RequestReports::changed($project->id);
                     ProjectDataIngested::dispatch($project);
                 }
             } else {

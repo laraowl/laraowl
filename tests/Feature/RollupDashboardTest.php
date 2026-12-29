@@ -330,3 +330,27 @@ test('the time series splits authenticated requests from guest requests per buck
     expect($empty['authed'])->toBe(0)
         ->and($empty['guest'])->toBe(0);
 });
+
+test('an empty current exception window preserves previous exceptions and skips separate exception reads', function () {
+    $project = Project::factory()->create();
+    $this->travelTo(now()->subMinutes(90), function () use ($project) {
+        ingestBatch($project, [['t' => 'exception', 'class' => 'Earlier', 'message' => 'm']]);
+    });
+    ingestBatch($project, [['t' => 'request', 'status_code' => 200]]);
+
+    $db = $project->getConnection();
+    $db->flushQueryLog();
+    $db->enableQueryLog();
+    try {
+        $stats = records()->getDashboardStats($project, '1h');
+        $standalone = collect($db->getQueryLog())->filter(fn ($query) => in_array('exception', $query['bindings'], true) && ! in_array('request', $query['bindings'], true));
+    } finally {
+        $db->disableQueryLog();
+    }
+
+    expect($stats['chartContext']['previous']['exceptions'])->toBe(1)
+        ->and($stats['total_exceptions'])->toBe(0)
+        ->and($stats['exceptionTimeSeries'])->toHaveCount(60)
+        ->and($stats['impacted_users'])->toBeEmpty()
+        ->and($standalone)->toBeEmpty();
+});

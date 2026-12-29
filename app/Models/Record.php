@@ -67,7 +67,7 @@ class Record extends Model
         // Floored to the minute so a raw count and the minute-bucketed rollups
         // cover exactly the same window, which lets the rollups supply a
         // paginator's total instead of a COUNT(*) over every record.
-        return $query->where('created_at', '>=', static::periodStartsAt($period)->startOfMinute());
+        return $query->where('created_at', '>=', static::monitoringStart($period));
     }
 
     /**
@@ -85,6 +85,12 @@ class Record extends Model
             '30d' => now()->subDays(30),
             default => now()->subDay(),
         };
+    }
+
+    /** Include the current, partial minute exactly once in rolling charts. */
+    public static function monitoringStart(?string $period): CarbonInterface
+    {
+        return static::periodStartsAt($period)->startOfMinute()->addMinute();
     }
 
     public function scopeFailed($query)

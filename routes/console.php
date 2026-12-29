@@ -11,12 +11,16 @@ Artisan::command('inspire', function () {
 use App\Models\AlertDelivery;
 use App\Models\AlertGate;
 use App\Models\AlertIncident;
+use App\Models\Project;
 use App\Services\AlertService;
 use App\Services\DeliveryInbox;
 use App\Services\DeliveryOutbox;
 use App\Services\FlowLedger;
 use App\Services\MemberMail;
+use App\Services\RecordService;
+use App\Services\RequestReports;
 use App\Services\SecurityPolicy;
+use App\Services\SecurityWindows;
 use App\Services\TelemetryStore;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -84,7 +88,34 @@ Schedule::call(fn () => app(FlowLedger::class)->scan())->name('flow-deadlines')-
 Schedule::call(fn () => DB::table('failure_links')->where('created_at', '<', now()->subDay())->delete())
     ->name('prune-failure-links')->hourly()->withoutOverlapping(10);
 
-Schedule::call([\App\Services\SecurityWindows::class, 'prune'])->name('prune-security-windows')->everyFiveMinutes()->withoutOverlapping(10);
+Schedule::call([SecurityWindows::class, 'prune'])->name('prune-security-windows')->everyFiveMinutes()->withoutOverlapping(10);
+
+Artisan::command('laraowl:warm-reports', fn () => RequestReports::warm());
+Schedule::command('laraowl:warm-reports')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
+Artisan::command('laraowl:request-days {project?}', function () {
+    DB::table('request_slices')->where('bucket', '<', today()->subDays(30))->delete();
+    DB::table('request_days')->where('day', '<', today()->subDays(30))->delete();
+    $id = $this->argument('project');
+    $projects = Project::query();
+    if ($id !== null) {
+        $projects->whereKey($id);
+    } else {
+        $projects->whereIn('id', DB::table('request_reports')->select('project_id')
+            ->whereIn('period', ['7d', '14d', '30d'])->where('requested_at', '>=', now()->subMinutes(10)));
+    }
+    foreach ($projects->lazyById(25) as $project) {
+        try {
+            app(RecordService::class)->refreshRequestDays($project);
+        } catch (Throwable $e) {
+            if ($id !== null) {
+                throw $e;
+            }
+            report($e);
+        }
+    }
+});
+Schedule::command('laraowl:request-days')->everyMinute()->withoutOverlapping(30)->runInBackground();
 
 Artisan::command('laraowl:expected-failure {project} {type} {name} {--remove}', function () {
     $type = $this->argument('type');
@@ -97,7 +128,7 @@ Artisan::command('laraowl:expected-failure {project} {type} {name} {--remove}', 
         return 1;
     }
     DB::transaction(function () use ($id, $type, $name) {
-        $project = \App\Models\Project::query()->lockForUpdate()->findOrFail($id);
+        $project = Project::query()->lockForUpdate()->findOrFail($id);
         $settings = $project->settings ?? [];
         $items = $settings['expected_failures'][$type] ?? [];
         $settings['expected_failures'][$type] = array_values($this->option('remove')

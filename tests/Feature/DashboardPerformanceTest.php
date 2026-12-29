@@ -18,13 +18,13 @@ test('dashboard counts all unique users across hours without exposing the window
         ->and($data['active_users']->first()->toArray())->not->toHaveKey('distinct_total');
 });
 
-test('dashboard snapshots isolate projects and periods, expire and bypass custom dates', function () {
+test('dashboard snapshots refresh on ingest, isolate projects and bypass custom dates', function () {
     config(['laraowl.dashboard_cache_store' => 'array', 'laraowl.dashboard_cache_seconds' => 5]);
     $project = Project::factory()->create();
     $records = app(RecordService::class);
     expect($records->dashboard($project, '1h')['total_requests'])->toBe(0);
     app(IngestService::class)->ingest($project, [['t' => 'request', 'user' => '9']]);
-    expect($records->dashboard($project, '1h')['total_requests'])->toBe(0)
+    expect($records->dashboard($project, '1h')['total_requests'])->toBe(1)
         ->and($records->dashboard($project, '24h')['total_requests'])->toBe(1)
         ->and($records->dashboard(Project::factory()->create(), '24h')['total_requests'])->toBe(0)
         ->and($records->dashboard($project, '1h', '2025-01-01')['total_requests'])->toBe(1);

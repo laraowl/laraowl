@@ -43,7 +43,7 @@ class IssueController extends Controller
         $filters += ['status' => 'all'];
 
         return Inertia::render('projects/issues/index', [
-            'chartContext' => fn () => ['releases' => \App\Services\Releases::markers($project)],
+            'chartContext' => fn () => ['releases' => Releases::markers($project)],
             'canBulkEdit' => $request->user()->can('manage', $project),
             'issues' => $this->issueService->getPaginatedIssues($project, $filters),
             'filters' => $filters,
@@ -93,11 +93,12 @@ class IssueController extends Controller
 
         $context = IssueContext::forIssue($project, $issue, $issue->records->first());
         $since = now()->startOfDay()->subDays(13);
+
         return Inertia::render('projects/issues/show', [
             'canManageSecurity' => auth()->user()?->can('manage', $project) ?? false,
             'diagnostics' => $context,
             'chartContext' => [
-                'releases' => \App\Services\Releases::markers($project, $since, now()),
+                'releases' => Releases::markers($project, $since, now()),
                 'previous' => ['count' => $context['previousCount']],
                 'baseline' => $since->copy()->subDays(14)->toDateString().' – '.$since->copy()->subDay()->toDateString(),
             ],

@@ -42,17 +42,53 @@ class MonitoringInsights
 
     public function history(Project $project, int $hours): array
     {
-        $end = now()->startOfHour();
-        $range = [$end->copy()->subHours($hours - 1), $end];
+        $end = now();
+        $range = [$end->copy()->startOfHour()->subHours($hours - 1), $end];
+        if ($hours > 0 && $hours <= 24) {
+            $parts = app(RecordService::class)->insightWindow($project, $range[0]->toDateTimeString(), $end->toDateTimeString());
+            if ($parts !== null && ($history = self::summarizeWindow($parts)) !== null) {
+                return ['since' => $range[0]->toIso8601String()] + $history;
+            }
+        }
         $base = DB::table('record_group_rollups')->where('project_id', $project->id)
             ->where('type', 'request')->whereBetween('bucket', $range);
 
         return [
             'since' => $range[0]->toIso8601String(),
-            'totals' => $this->totals($project, $range[0], now()),
+            'totals' => $this->totals($project, $range[0], $end),
             'routes' => $base->select('label', 'sublabel')->selectRaw(self::METRICS)
                 ->groupBy('label', 'sublabel')->orderByDesc('requests')->orderBy('label')->orderBy('sublabel')
                 ->limit(25)->get()->map(fn ($row) => ['endpoint' => trim($row->label.' '.$row->sublabel)] + self::formatTotals($row))->all(),
+        ];
+    }
+
+    // Missing metadata (including old slices) must fall back to the exact query.
+    private static function summarizeWindow(array $parts): ?array
+    {
+        $total = $routes = [];
+        foreach ($parts as $part) {
+            $total = RequestDays::merge($total, $part['total']);
+            foreach ($part['groups'] ?? [] as $row) {
+                if (! in_array($row['stable_route'] ?? null, [true, 1, '1'], true)) {
+                    return null;
+                }
+                $key = json_encode([$row['label'], $row['sublabel']], JSON_THROW_ON_ERROR);
+                $routes[$key] = RequestDays::merge($routes[$key] ?? [], $row);
+            }
+        }
+        $format = static fn (array $row) => self::formatTotals((object) [
+            'requests' => $row['count'] ?? 0, 'errors' => $row['server_error_count'] ?? 0,
+            'duration_total' => $row['sum_duration'] ?? 0, 'timed' => $row['count_duration'] ?? 0,
+            'peak' => $row['max_duration'] ?? null,
+        ]);
+        usort($routes, static fn ($a, $b) => ($b['count'] <=> $a['count'])
+            ?: strcmp($a['label'], $b['label']) ?: strcmp($a['sublabel'], $b['sublabel']));
+
+        return [
+            'totals' => $format($total),
+            'routes' => array_map(static fn ($row) => [
+                'endpoint' => trim($row['label'].' '.$row['sublabel']),
+            ] + $format($row), array_slice($routes, 0, 25)),
         ];
     }
 

@@ -151,6 +151,7 @@ class IssueService
     private function matchingIssues(Project $project, array $filters)
     {
         $query = $project->issues();
+
         return $query
             ->when($filters['priority'] ?? null, fn ($q, $priority) => $q->where('priority', $priority))
             ->when(($filters['type'] ?? null) === 'security', fn ($q) => $q->where('type', 'security'))

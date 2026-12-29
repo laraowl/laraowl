@@ -74,6 +74,7 @@ class RollupWriter
             return;
         }
 
+        $minuteRequests = DB::getDriverName() === 'pgsql';
         $rollups = [];
         $groups = [];
         $groupUsers = [];
@@ -86,6 +87,8 @@ class RollupWriter
             $seenAt = $entry['created_at'];
             $bucket = $this->bucketFor($seenAt);
             $hour = $this->hourFor($seenAt);
+            // Request reports can start inside an hour. Keep IP and other types hourly.
+            $requestSlot = $minuteRequests && $type === 'request' ? $bucket : $hour;
             $deltas = $this->deltasFor($type, $payload);
 
             $key = $type.'@'.$bucket;
@@ -97,11 +100,11 @@ class RollupWriter
             $fingerprint = $entry['fingerprint'] ?? null;
 
             if ($fingerprint) {
-                $groupKey = $type.'@'.$hour.'@'.$fingerprint;
+                $groupKey = $type.'@'.$requestSlot.'@'.$fingerprint;
                 [$label, $sublabel] = $this->groupLabelsFor($type, $payload);
 
                 $groups[$groupKey] = $this->mergeDeltas(
-                    $groups[$groupKey] ?? $this->emptyGroupRow($project->id, $type, $hour, $fingerprint),
+                    $groups[$groupKey] ?? $this->emptyGroupRow($project->id, $type, $requestSlot, $fingerprint),
                     $deltas,
                 );
 
@@ -142,12 +145,12 @@ class RollupWriter
             }
 
             if ($userKey !== null) {
-                $userRow = $type.'@'.$hour.'@'.$userKey;
+                $userRow = $type.'@'.$requestSlot.'@'.$userKey;
 
                 $userBuckets[$userRow] ??= [
                     'project_id' => $project->id,
                     'type' => $type,
-                    'bucket' => $hour,
+                    'bucket' => $requestSlot,
                     'user_key' => $userKey,
                     'count' => 0,
                     'error_count' => 0,
