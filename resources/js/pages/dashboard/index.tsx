@@ -12,6 +12,7 @@ import {
 
 import { ActivityChart } from '@/components/activity-chart';
 import { ApplicationHealth } from '@/components/application-health';
+import { CloudPromotion } from '@/components/cloud-promotion';
 import { DependencyBanner } from '@/components/dependency-health';
 import { SdkSetup, SdkSetupCard } from '@/components/sdk-setup';
 import { Badge } from '@/components/ui/badge';
@@ -126,6 +127,7 @@ export default function Dashboard({
                     count={props.dependencyCount}
                     path={'/' + teamSlug + '/' + projectSlug}
                 />
+                <CloudPromotion placement="dashboard" />
                 <section
                     aria-label="Service overview"
                     className={cn(

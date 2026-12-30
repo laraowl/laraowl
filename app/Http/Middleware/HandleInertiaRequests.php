@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\UpdateService;
+use App\Support\CloudPromotion;
 use App\Support\Version;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -51,17 +52,19 @@ class HandleInertiaRequests extends Middleware
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'currentTeam' => function () use ($request, $user) {
                 $team = $request->route('current_team');
-                if ($team instanceof Team) {
-                    return $user->toUserTeam($team);
-                }
                 if (is_string($team)) {
-                    $teamModel = Team::where('slug', $team)->first();
-                    if ($teamModel) {
-                        return $user->toUserTeam($teamModel);
-                    }
+                    $team = Team::where('slug', $team)->first();
                 }
 
-                return $user?->currentTeam ? $user->toUserTeam($user->currentTeam) : null;
+                $team = $team instanceof Team ? $team : $user?->currentTeam;
+                if (! $user || ! $team) {
+                    return null;
+                }
+
+                $navigation = $user->toUserTeam($team);
+                $offer = CloudPromotion::forRole($navigation->role, $request->routeIs('project.storage'));
+
+                return $offer ? [...(array) $navigation, 'cloudPromotion' => $offer] : $navigation;
             },
             'teams' => fn () => $user?->toUserTeams(includeCurrent: true) ?? [],
             'projects' => function () use ($user) {

@@ -16,6 +16,7 @@ import {
 
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { CloudPromotion } from '@/components/cloud-promotion';
 import { IngestKeys } from '@/components/ingest-keys';
 import { ProjectAlerts } from '@/components/project-alerts';
 import type { AlertSection, AlertSettings } from '@/components/project-alerts';
@@ -894,6 +895,8 @@ function Management({ project, ingest_keys, legacy_key_active }: any) {
                             </form>
                         </CardContent>
                     </Card>
+
+                    <CloudPromotion placement="settings" />
 
                     {props.currentTeam?.role === 'owner' && (
                         <Card>

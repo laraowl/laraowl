@@ -1,4 +1,3 @@
-import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react';
 import { NoticeList } from '@/components/alert-inbox';
 import type { Notice } from '@/components/alert-inbox';
+import { CloudPromotion } from '@/components/cloud-promotion';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { useHydrated } from '@/hooks/use-hydrated';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { appendMonitoringQuery } from '@/lib/monitoring-query';
 import type { MonitoringQuery } from '@/lib/monitoring-query';
 import { cn } from '@/lib/utils';
@@ -189,6 +190,7 @@ function Storage({
                     </Card>
                 ))}
             </div>
+            <CloudPromotion placement="storage" />
             <section className="space-y-4">
                 <h2 className={heading}>
                     <Database />
