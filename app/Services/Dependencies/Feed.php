@@ -2,6 +2,7 @@
 
 namespace App\Services\Dependencies;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -149,28 +150,48 @@ final class Feed
     }
 
     /** Mirror the global index. No project identifiers or package names are sent. */
-    public static function packagist(): void
+    public static function packagist(bool $full = false): void
     {
+        // Manual refreshes must not race the scheduled import.
+        $lock = Cache::lock('dependencies:packagist:refresh', 600);
+        if (! $lock->get()) {
+            throw new RuntimeException('Packagist refresh already in progress');
+        }
         $key = ['ecosystem' => 'Composer'];
         try {
-            $advisories = Http::acceptJson()->timeout(90)->get('https://packagist.org/api/security-advisories/', ['updatedSince' => 1])->throw()->json('advisories');
-            if (! is_array($advisories) || ! $advisories) {
-                throw new RuntimeException('Empty Packagist index');
+            $state = DB::table('dependency_feeds')->where($key)->first();
+            $started = now('UTC');
+            $cursor = (int) ($state->cursor ?? 0);
+            // Reconcile withdrawals on the first successful sync of each UTC week.
+            $full = $full || $cursor < $started->copy()->startOfWeek(0)->timestamp || $cursor > $started->timestamp;
+            // Overlap the previous request start to cover timestamp boundaries and short publication delays.
+            $since = $full ? 1 : max(1, $cursor - 300);
+            $response = Http::acceptJson()->withUserAgent('LaraOwl (+https://laraowl.com)')
+                ->timeout(90)->get('https://packagist.org/api/security-advisories/', ['updatedSince' => $since])
+                ->throw();
+            $advisories = $response->json('advisories');
+            if (! $response->ok() || ! is_array($advisories) || ($full && ! $advisories)) {
+                throw new RuntimeException('Invalid Packagist index');
             }
-            DB::transaction(function () use ($advisories, $key) {
-                DB::table('dependency_advisories')->where($key)->delete();
+            DB::transaction(function () use ($advisories, $key, $full, $started, $state) {
+                if ($full) {
+                    DB::table('dependency_advisories')->where($key)->delete();
+                }
+                $seen = [];
                 $batch = [];
                 $count = 0;
                 foreach ($advisories as $package => $entries) {
-                    if (! is_array($entries) || ! is_string($package) || strlen($package) > 160) {
+                    if (! is_array($entries) || ! array_is_list($entries) || ! $entries || ! is_string($package) || $package === '' || strlen($package) > 160) {
                         throw new RuntimeException('Invalid Packagist package');
                     }
                     foreach ($entries as $a) {
                         $id = $a['advisoryId'] ?? '';
                         $constraint = $a['affectedVersions'] ?? null;
-                        if (! preg_match('/^PKSA-[a-zA-Z0-9-]+$/D', $id) || ! is_string($constraint) || ! $constraint) {
+                        if (! is_string($id) || ! preg_match('/^PKSA-[a-zA-Z0-9-]{1,123}$/D', $id) || isset($seen[$id])
+                            || ($a['packageName'] ?? $package) !== $package || ! is_string($constraint) || ! trim($constraint)) {
                             throw new RuntimeException('Invalid Packagist advisory');
                         }
+                        $seen[$id] = true;
                         $aliases = array_values(array_filter([$a['cve'] ?? null, $a['remoteId'] ?? null, ...array_column($a['sources'] ?? [], 'remoteId')], fn ($v) => is_string($v) && preg_match('/^(CVE|GHSA)-[a-zA-Z0-9-]{1,110}$/D', $v)));
                         $severity = strtolower($a['severity'] ?? 'unknown');
                         if ($severity === 'moderate') {
@@ -181,26 +202,53 @@ final class Feed
                         }
                         $summary = mb_substr($a['title'] ?? 'Packagist advisory', 0, 400);
                         $batch[] = $key + ['package' => $package, 'advisory' => $id, 'data' => json_encode(compact('id', 'constraint', 'aliases', 'severity', 'summary'), JSON_THROW_ON_ERROR)];
-                        $count++;
                         if (count($batch) >= 100) {
-                            DB::table('dependency_advisories')->insert($batch);
+                            $count += self::storeComposerBatch($batch, $full);
                             $batch = [];
                         }
                     }
                 }
-                if (! $count) {
-                    throw new RuntimeException('No Packagist records');
-                }
                 if ($batch) {
-                    DB::table('dependency_advisories')->insert($batch);
+                    $count += self::storeComposerBatch($batch, $full);
                 }
-                DB::table('dependency_feeds')->updateOrInsert($key, ['failed' => false, 'synced_at' => now()]);
-                DB::table('dependency_instances')->where('ecosystem', 'Packagist')->update(['dirty' => true]);
+                DB::table('dependency_feeds')->updateOrInsert($key, [
+                    'failed' => false, 'synced_at' => now(), 'cursor' => (string) $started->timestamp,
+                ]);
+                if ($count || ! $state || $state->failed || $state->synced_at < now()->subDay()->toDateTimeString()) {
+                    DB::table('dependency_instances')->where('ecosystem', 'Packagist')->where('dirty', false)->update(['dirty' => true]);
+                }
             });
         } catch (\Throwable $e) {
             DB::table('dependency_feeds')->updateOrInsert($key, ['failed' => true]);
             throw $e;
+        } finally {
+            $lock->release();
         }
+    }
+
+    private static function storeComposerBatch(array $batch, bool $full): int
+    {
+        if (! $full) {
+            // Overlapping responses can repeat unchanged entries. Compare decoded JSON
+            // so database-specific JSON formatting does not trigger a new review.
+            $current = DB::table('dependency_advisories')->where('ecosystem', 'Composer')
+                ->whereIn('advisory', array_column($batch, 'advisory'))->get(['advisory', 'package', 'data'])->keyBy('advisory');
+            $batch = array_values(array_filter($batch, static function ($row) use ($current) {
+                $previous = $current->get($row['advisory']);
+
+                return ! $previous || $previous->package !== $row['package']
+                    || json_decode($previous->data, true) != json_decode($row['data'], true);
+            }));
+            if (! $batch) {
+                return 0;
+            }
+            // A delta may include only one of several advisories for a package.
+            DB::table('dependency_advisories')->where('ecosystem', 'Composer')
+                ->whereIn('advisory', array_column($batch, 'advisory'))->delete();
+        }
+        DB::table('dependency_advisories')->insert($batch);
+
+        return count($batch);
     }
 
     public static function import(string $eco, iterable $rows, bool $full): void

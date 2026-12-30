@@ -178,8 +178,8 @@ Artisan::command('dependencies:review {--all}', function () {
     } while ($n === 200 && $total < 10000);
     $this->info("Reviewed $total scopes");
 });
-Artisan::command('dependencies:packagist', function () {
-    Feed::packagist();
+Artisan::command('dependencies:packagist {--full : Rebuild the complete advisory index}', function () {
+    Feed::packagist((bool) $this->option('full'));
     $this->info('Packagist advisories updated.');
 });
 
@@ -217,7 +217,7 @@ if (config('dependencies.enabled')) {
     Schedule::command('dependencies:review --all')->dailyAt('00:15')->timezone('UTC')->withoutOverlapping(60)->runInBackground();
     if (config('dependencies.sync')) {
         Schedule::command('dependencies:sync')->hourlyAt(7)->withoutOverlapping(90)->runInBackground();
-        Schedule::command('dependencies:packagist')->twiceDaily(1, 13)->withoutOverlapping(60)->runInBackground();
+        Schedule::command('dependencies:packagist')->hourlyAt(23)->withoutOverlapping(60)->runInBackground();
         Schedule::command('dependencies:lifecycle --due')->hourlyAt(3)->timezone('UTC')->withoutOverlapping(30)->runInBackground();
     }
 }
