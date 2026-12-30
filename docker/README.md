@@ -32,6 +32,8 @@ The app applies migrations before starting its web process. Caddy serves uploads
 
 ## Upgrade Docker
 
+For **v1.4.0 → v1.5.0**, review the [migration requirements and rollback plan](../RELEASE_NOTES.md#upgrade-from-v140) before rebuilding. Keep the SDKs on their current versions until the new server is healthy. Plan disk space for the PostgreSQL index and the first advisory download.
+
 Back up your database, storage, key and configuration. Remove any old runtime selector and web worker settings from the server environment. Earlier Docker deployments used Bitnami Redis. Drain queued jobs and back up Redis before changing images. Check data format and volume ownership before starting the new Redis service. The new Debian app containers use UID 33 for www-data. Check write access on an existing storage volume from Alpine.
 
 Rebuild and recreate the services after you update the checkout.
@@ -41,7 +43,15 @@ docker compose build app caddy
 docker compose up -d --wait
 ```
 
-Verify the dashboard, send a test event and check Horizon. Keep your existing volumes and application key.
+Check the migration status, long-running services and schedule before upgrading clients.
+
+```sh
+docker compose ps
+docker compose exec app php artisan migrate:status
+docker compose exec schedule-worker php artisan schedule:list
+```
+
+Verify that `app`, `horizon`, `schedule-worker` and `reverb` are healthy. Follow the [feed setup and client checks](../RELEASE_NOTES.md#2-configure-the-server). Verify a test request and live updates. Keep your existing volumes and application key.
 
 ## Run without Docker
 

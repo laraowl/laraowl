@@ -23,18 +23,26 @@
 
 ---
 
+**Upgrading from v1.4.0?** Read the [v1.5.0 release notes and upgrade checklist](RELEASE_NOTES.md#upgrade-from-v140) before changing clients. Apply all eleven migrations and restart the server processes first.
+
 ## Why LaraOwl?
 
-LaraOwl is a **open-source, self-hosted** monitoring platform built specifically for Laravel applications. Unlike SaaS alternatives, you deploy it on your own infrastructure — your data never leaves your servers.
+LaraOwl is an **open-source, self-hosted** monitoring platform for Laravel, Go and Rust applications. You control where telemetry is stored. Dependency checks download public advisory and release data and match it locally.
 
 Drop in a single Composer package on any Laravel app, point it at your LaraOwl server, and instantly get real-time dashboards for requests, exceptions, queries, jobs, and more.
 
 
 ## Screenshots
 
-<p align="center">
-  <img src="art/screenshots/dashboard.png" alt="LaraOwl Dashboard" width="100%">
-</p>
+Explore a sample Storefront project in LaraOwl v1.5.0. Select any screenshot to see it at full size.
+
+[![Dashboard showing application health, request volume and latency over the last hour](art/screenshots/dashboard.png)](art/screenshots/dashboard.png)
+
+| Triage open issues | Find slow operations in the Timeline |
+| --- | --- |
+| [![Open issues grouped by failure with counts and affected users](art/screenshots/issues.png)](art/screenshots/issues.png) | [![Request Timeline highlighting the slowest path and repeated queries](art/screenshots/timeline.jpg)](art/screenshots/timeline.jpg) |
+| **Compare two releases** | **Check dependencies privately** |
+| [![Changes in errors and latency between two Storefront releases](art/screenshots/releases.png)](art/screenshots/releases.png) | [![Dependencies report with the affected range, patched version and PHP and Laravel support dates](art/screenshots/security.png)](art/screenshots/security.png) |
 
 ---
 
@@ -88,12 +96,24 @@ Run `php artisan migrate` when upgrading. Releases are populated as new events a
 - Configurable check-in intervals
 - Alerts when a heartbeat stops reporting
 
+### Dependency health
+
+Open **Insights → Dependencies** to inspect the packages and runtimes reported by each instance. Compare versions and review advisory references, available fixes, support deadlines and omitted packages. The dashboard links urgent findings to Issues. Managers can mute a finding temporarily with a reason.
+
+Under **Project settings → Dependencies**, choose which vulnerabilities open Issues and which send alerts. By default, high and critical package vulnerabilities open Issues and trigger the **Vulnerable dependency** inbox rule. Lower and unrated findings stay in the report. The project alert threshold overrides the team default, which inherits the server setting. You can keep lower-rated findings visible without sending notifications. Pausing monitoring keeps existing reports and Issues.
+
+The PHP SDK includes Livewire and can discover packages from local Composer metadata. Go can use a local checksum cache and Rust has an optional Cargo inventory helper. Review package visibility before rollout. Set `LARAOWL_EXCLUDE_PACKAGES` in a service to omit specific packages. On PHP and Go, set `LARAOWL_DISCOVER_PACKAGES=false` to restrict discovery to built-in and explicitly approved names.
+
+Upgrade the server before PHP v1.4.0, Go v0.2.0 or Rust v0.2.0. Keep both schedulers running. The monitored service submits an inventory hourly and Community reviews changes every minute. The server checks OSV and Packagist hourly for public advisories without sending either provider your package list. It gets support dates from upstream projects and endoflife.date, with a fallback to the endoflife.date GitHub repository. See [server settings and initial sync](RELEASE_NOTES.md#2-configure-the-server).
+
 ### Security & Threat Detection
 
-- **Built-in WAF analysis** — detects SQL injection, XSS, path traversal, command injection, LFI/RFI
-- **Risk scoring engine** with configurable thresholds (Medium / High / Critical)
-- **IP-based threat tracking** with automatic pattern recognition
-- **Security audit dashboard** with threat timeline
+- Filter **Issues → Security** to review evidence, confidence and potential impact. **Insights** summarizes project activity.
+- LaraOwl correlates request patterns with sign-in and permission events. A missing image or a request for `/robots.txt` on its own does not open an issue. Detection never blocks traffic automatically.
+- In **Project Settings → Security**, start with **Balanced** or try **Shadow** to observe matches without opening issues or sending alerts. Use **Alert Rules** for notification routing.
+- Mark a false positive on an issue to temporarily suppress matching findings for the issue, route or field. Request history stays available.
+
+For self-hosted upgrades, deploy the server and run migrations before updating the SDKs. Workers use the same database for security event correlation. Run the scheduler to prune expired entries in `security_windows` every five minutes. Set `LARAOWL_CAPTURE_SECURITY_EVENTS=false` in the monitored application to disable SDK security events.
 
 ### Cloudflare Integration
 
@@ -451,6 +471,8 @@ This handles:
 | Section | Description |
 |---|---|
 | **Overview** | High-level project health — requests, errors, performance at a glance |
+| **Issues** | Exceptions, failed operations, security evidence, dependency findings and bulk management |
+| **Insights** | Release comparisons, dependency health and project security summaries |
 | **Requests** | HTTP traffic analysis with route-level breakdown |
 | **Exceptions** | Grouped errors with stack traces and occurrence tracking |
 | **Jobs** | Queue job monitoring — processed, failed, duration |
@@ -464,9 +486,8 @@ This handles:
 | **Users** | Authenticated user activity tracking |
 | **Uptime** | Site availability monitoring |
 | **Logs** | Centralized log viewer with search |
-| **Security** | Threat detection dashboard |
 | **Firewall** | Cloudflare WAF management (traffic, rules, audit) |
-| **Settings** | General, Integrations, Alert Rules, Thresholds, API Keys, Cloudflare |
+| **Settings** | General, Security, Integrations, Alert Rules, Thresholds, API Keys, Cloudflare |
 
 ---
 
