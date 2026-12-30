@@ -6,12 +6,21 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: owl_upgrade_test
+          POSTGRES_PASSWORD: upgrade-test
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v6
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: sqlite3, pdo_sqlite, redis, gd, intl, pcntl
+          extensions: sqlite3, pdo_sqlite, pdo_pgsql, redis, gd, intl, pcntl
           coverage: none
       - uses: actions/setup-node@v6
         with:
@@ -21,6 +30,27 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: php artisan wayfinder:generate --with-form
       - run: npx tsc --noEmit
+      - name: Rehearse the v1.4.0 upgrade on PostgreSQL
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.postgres.ports[5432] }}
+          DB_DATABASE: owl_upgrade_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: upgrade-test
+          CACHE_STORE: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: array
+          SESSION_DRIVER: array
+          BROADCAST_CONNECTION: 'null'
+          LARAOWL_UPDATE_CHECK: 'false'
+        run: |
+          git fetch --no-tags --depth=1 origin refs/tags/v1.4.0
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = 5afaa12a207aa6a88a783928881f50adcb5bd555
+          git archive FETCH_HEAD database/migrations | tar -xf - -C "$RUNNER_TEMP"
+          php tests/upgrade.php "$RUNNER_TEMP/database/migrations"
       - run: vendor/bin/pest
         env:
           OWL_BENCH: '1'
