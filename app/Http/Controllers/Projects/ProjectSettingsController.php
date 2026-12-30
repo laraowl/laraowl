@@ -5,15 +5,37 @@ namespace App\Http\Controllers\Projects;
 use App\Models\Project;
 use App\Models\Team;
 use App\Services\AlertCenter;
+use App\Services\Dependencies\Policy;
 use App\Services\IngestKeys;
 use App\Services\IntegrationService;
 use App\Services\MemberMail;
 use App\Services\SecurityPolicy;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 final class ProjectSettingsController
 {
+    public function dependencies(Request $request, Team $current_team, Project $project)
+    {
+        $data = $request->validate([
+            'enabled' => 'required|boolean',
+            'alerts' => ['present', 'nullable', Rule::in(Policy::LEVELS)],
+            'issues' => ['required', Rule::in(Policy::LEVELS)],
+        ]);
+        DB::transaction(function () use ($project, $data) {
+            $locked = Project::lockForUpdate()->findOrFail($project->id);
+            $locked->settings = array_replace($locked->settings ?? [], ['dependencies' => [
+                'enabled' => (bool) $data['enabled'], 'alerts' => $data['alerts'], 'issues' => $data['issues'],
+            ]]);
+            $locked->save();
+            DB::table('dependency_instances')->where('project_id', $locked->id)->update(['dirty' => true]);
+        }, 3);
+
+        return back()->with('success', 'Dependency settings saved.');
+    }
+
     public function legacy(Request $request, Team $current_team, Project $project)
     {
         $params = ['current_team' => $current_team, 'project' => $project, 'tab' => 'alerts'];
@@ -33,6 +55,7 @@ final class ProjectSettingsController
         $managed = (bool) config('laraowl.managed_mail');
         $props = [
             'canManageSecurity' => $manage,
+            'dependencySettings' => $manage ? Policy::settings($project) : null,
             'securitySettings' => $manage ? SecurityPolicy::settings($project) : null,
             'base' => route('alerts.index', ['current_team' => $current_team, 'project' => $project], false),
             'manage' => $manage, 'managed_mail' => $managed, 'smtp_ready' => $mail->ready(),

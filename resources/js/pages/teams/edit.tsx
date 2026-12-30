@@ -3,6 +3,7 @@ import { ChevronDown, Mail, UserPlus, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import CancelInvitationModal from '@/components/cancel-invitation-modal';
 import DeleteTeamModal from '@/components/delete-team-modal';
+import { DependencyLevel } from '@/components/dependency-settings';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import InviteMemberModal from '@/components/invite-member-modal';
@@ -36,7 +37,8 @@ import type {
 } from '@/types';
 
 type Props = {
-    team: Team;
+    team: Team & { dependency_alert_level: string | null };
+    dependencyDefault: string;
     members: TeamMember[];
     invitations: TeamInvitation[];
     permissions: TeamPermissions;
@@ -44,6 +46,7 @@ type Props = {
 };
 
 export default function TeamEdit({
+    dependencyDefault,
     team,
     members,
     invitations,
@@ -124,6 +127,17 @@ export default function TeamEdit({
                                             <InputError message={errors.name} />
                                         </div>
 
+                                        <DependencyLevel
+                                            name="dependency_alert_level"
+                                            label="Default dependency alerts"
+                                            initial={
+                                                team.dependency_alert_level
+                                            }
+                                            inherited={dependencyDefault}
+                                            error={
+                                                errors.dependency_alert_level
+                                            }
+                                        />
                                         <div className="flex items-center gap-4">
                                             <Button
                                                 type="submit"

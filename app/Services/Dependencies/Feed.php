@@ -55,6 +55,11 @@ final class Feed
 
     public static function fresh(string $eco): bool
     {
+        if ($eco === 'Packagist' && DB::table('dependency_feeds')->where('ecosystem', 'Composer')
+            ->where(fn ($q) => $q->where('failed', true)->orWhereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(24)))->exists()) {
+            return false;
+        }
+
         return DB::table('dependency_feeds')->where('ecosystem', $eco)->where('failed', false)->where('synced_at', '>=', now()->subHours(24))->exists();
     }
 
@@ -166,7 +171,7 @@ final class Feed
                         if (! preg_match('/^PKSA-[a-zA-Z0-9-]+$/D', $id) || ! is_string($constraint) || ! $constraint) {
                             throw new RuntimeException('Invalid Packagist advisory');
                         }
-                        $aliases = array_values(array_filter([$a['cve'] ?? null, ...array_column($a['sources'] ?? [], 'remoteId')], fn ($v) => is_string($v) && preg_match('/^(CVE|GHSA)-[a-zA-Z0-9-]+$/D', $v)));
+                        $aliases = array_values(array_filter([$a['cve'] ?? null, $a['remoteId'] ?? null, ...array_column($a['sources'] ?? [], 'remoteId')], fn ($v) => is_string($v) && preg_match('/^(CVE|GHSA)-[a-zA-Z0-9-]{1,110}$/D', $v)));
                         $severity = strtolower($a['severity'] ?? 'unknown');
                         if ($severity === 'moderate') {
                             $severity = 'medium';

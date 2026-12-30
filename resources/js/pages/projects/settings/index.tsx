@@ -17,6 +17,8 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { CloudPromotion } from '@/components/cloud-promotion';
+import { DependencyControls } from '@/components/dependency-settings';
+import type { DependencySettings } from '@/components/dependency-settings';
 import { IngestKeys } from '@/components/ingest-keys';
 import { ProjectAlerts } from '@/components/project-alerts';
 import type { AlertSection, AlertSettings } from '@/components/project-alerts';
@@ -59,6 +61,7 @@ const settingsTabs = [
     ['integrations', 'Integrations'],
     ['alerts', 'Alerts'],
     ['security', 'Security'],
+    ['dependencies', 'Dependencies'],
     ['thresholds', 'Thresholds'],
     ['api', 'API Keys'],
     ['cloudflare', 'Cloudflare'],
@@ -66,6 +69,7 @@ const settingsTabs = [
 
 export default function ProjectSettings(
     page: AlertSettings & {
+        dependencySettings?: DependencySettings;
         securitySettings?: SecuritySettings;
         canManageSecurity?: boolean;
     },
@@ -174,6 +178,15 @@ export default function ProjectSettings(
                             onChange={(value) => changeTab('alerts', value)}
                         />
                     </TabsContent>
+                    {page.manage && page.dependencySettings && (
+                        <TabsContent value="dependencies" className="min-w-0">
+                            <DependencyControls
+                                key={current.pathname}
+                                settings={page.dependencySettings}
+                                endpoint={current.pathname + '/dependencies'}
+                            />
+                        </TabsContent>
+                    )}
                     {security && (
                         <TabsContent value="security" className="min-w-0">
                             <SecurityControls

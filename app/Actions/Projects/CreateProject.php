@@ -33,7 +33,7 @@ class CreateProject
 
         foreach ($this->defaultAlertRules() as $ruleData) {
             $rule = $project->alertRules()->create($ruleData + ['is_enabled' => true]);
-            if ($integration) {
+            if ($integration && ($ruleData['settings']['email_enabled'] ?? true)) {
                 $rule->integrations()->attach($integration->id);
             }
         }
@@ -47,6 +47,11 @@ class CreateProject
     protected function defaultAlertRules(): array
     {
         return [
+            [
+                'name' => 'Vulnerable dependency',
+                'event_type' => 'vulnerable_dependency',
+                'settings' => ['inbox_enabled' => true, 'email_enabled' => false],
+            ],
             [
                 'name' => 'Critical Exceptions',
                 'event_type' => 'new_exception',

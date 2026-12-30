@@ -32,6 +32,9 @@ final class Inventory
 
     public static function receive(Project $project, array $row): void
     {
+        if (! Policy::enabled($project)) {
+            return;
+        }
         $d = $row['payload']['inventory_v1'] ?? null;
         $eco = $d['ecosystem'] ?? null;
         if (! in_array($eco, self::ECOSYSTEMS, true)) {

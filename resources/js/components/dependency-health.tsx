@@ -5,6 +5,8 @@ import { displayTime, useDisplayZone } from '@/lib/display-time';
 
 type Finding = {
     ref: string;
+    ids?: string[];
+    affected?: string[];
     severity: string;
     summary: string;
     fixed: string | null;
@@ -93,26 +95,35 @@ function Evidence({ item }: { item: Finding }) {
                 >
                     {item.severity}
                 </span>
-                {item.ref !== 'EOL' ? (
-                    <a
-                        className="underline"
-                        href={
-                            item.ref.startsWith('PKSA-')
-                                ? 'https://packagist.org/security-advisories/' +
-                                  encodeURIComponent(item.ref)
-                                : 'https://osv.dev/vulnerability/' +
-                                  encodeURIComponent(item.ref)
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        {item.ref} ↗
-                    </a>
-                ) : (
-                    'Support policy'
-                )}
+                {item.ref === 'EOL'
+                    ? 'Support policy'
+                    : (item.ids ?? [item.ref]).map((id) => (
+                          <a
+                              key={id}
+                              className="underline"
+                              href={
+                                  (id.startsWith('PKSA-')
+                                      ? 'https://packagist.org/security-advisories/'
+                                      : id.startsWith('CVE-')
+                                        ? 'https://www.cve.org/CVERecord?id='
+                                        : id.startsWith('GHSA-')
+                                          ? 'https://github.com/advisories/'
+                                          : 'https://osv.dev/vulnerability/') +
+                                  encodeURIComponent(id)
+                              }
+                              target="_blank"
+                              rel="noreferrer"
+                          >
+                              {id} ↗
+                          </a>
+                      ))}
             </div>
             <p>{item.summary}</p>
+            {!!item.affected?.length && (
+                <p className="text-xs text-muted-foreground">
+                    Affected versions · <code>{item.affected.join(' · ')}</code>
+                </p>
+            )}
             {item.ref !== 'EOL' && (
                 <p className="text-xs text-muted-foreground">
                     {item.fixed

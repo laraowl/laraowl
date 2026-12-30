@@ -7,6 +7,7 @@ use App\Models\AlertRule;
 use App\Models\Project;
 use App\Models\Team;
 use App\Services\AlertCenter;
+use App\Services\Dependencies\Policy;
 use App\Services\MemberMail;
 use App\Services\SecurityPolicy;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ use Illuminate\Validation\ValidationException;
 class AlertRuleController extends Controller
 {
     public const EVENTS = [
+        'vulnerable_dependency' => 'Vulnerable dependency',
         'security' => 'Security incident',
         'new_exception' => 'New exception', 'high_latency' => 'High latency',
         'error_spike' => 'Error spike', 'performance_anomaly' => 'Performance anomaly',
@@ -54,6 +56,9 @@ class AlertRuleController extends Controller
         ]);
         $settings = array_replace($rule?->settings ?? [], $data['settings'] ?? []);
         $type = $data['event_type'] ?? $rule->event_type;
+        if ($type === 'vulnerable_dependency') {
+            unset($settings['min_priority'], $settings['min_users'], $settings['occurrence_threshold'], $settings['time_window'], $settings['escalate_after'], $settings['admin_escalation']);
+        }
         if ($type === 'new_exception' && $data['name'] === 'Critical Exceptions') {
             $settings['min_priority'] ??= 'critical';
         }
@@ -75,6 +80,9 @@ class AlertRuleController extends Controller
             $count = $spike ? ($settings['spike_threshold'] ?? 50) : ($issue ? ($settings['occurrence_threshold'] ?? 1) : 1);
             $match = $sample['count'] >= $count && AlertCenter::matches($settings, $sample['environment'] ?? null,
                 $issue ? $sample['priority'] : null, $sample['users']);
+            if ($type === 'vulnerable_dependency') {
+                $match = $match && Policy::allows(Policy::alerts($project), $sample['priority']);
+            }
             $channels = $project->integrations()->whereKey($ids)->where('is_enabled', true)->pluck('name')->all();
             if ($settings['inbox_enabled'] ?? true) {
                 $channels[] = 'Inbox';

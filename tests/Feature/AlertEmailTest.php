@@ -50,7 +50,7 @@ test('unsubscribe requires a valid signature, explicit confirmation and matching
 test('managed projects do not create an arbitrary email integration', function () {
     config(['laraowl.managed_mail' => true]);
     $project = app(CreateProject::class)->handle(Team::factory()->create(), 'Managed', null, 'external@example.test');
-    expect($project->alertRules()->count())->toBe(6)->and(DB::table('integrations')->where('project_id', $project->id)->count())->toBe(0);
+    expect($project->alertRules()->count())->toBe(7)->and(DB::table('integrations')->where('project_id', $project->id)->count())->toBe(0);
 });
 
 test('one-click headers are only emitted for HTTPS and never appear in either body', function () {

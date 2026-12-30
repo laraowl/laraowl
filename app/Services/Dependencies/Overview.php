@@ -11,7 +11,7 @@ final class Overview
 {
     public static function banner(Project $project): int
     {
-        if (! config('dependencies.enabled')) {
+        if (! Policy::enabled($project)) {
             return 0;
         }
 
@@ -50,7 +50,7 @@ final class Overview
             $name = $item['name'];
             $item['previous'] = $old->get($name)?->pluck(1)->all() ?? [];
             foreach ($item['findings'] as $ref => &$finding) {
-                $finding['issue'] = $issues->get(hash('sha256', json_encode([$row->scope, $name, $ref])));
+                $finding['issue'] = $issues->get($finding['fingerprint'] ?? hash('sha256', json_encode([$row->scope, $name, $ref])));
             }
             unset($finding);
             $item['findings'] = array_values($item['findings']);

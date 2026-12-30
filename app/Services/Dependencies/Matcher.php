@@ -120,6 +120,10 @@ final class Matcher
                 $rules[$row->package][] = json_decode($row->data, true);
             }
         }
+        foreach ($rules as &$packageRules) {
+            $packageRules = self::groupAliases($packageRules);
+        }
+        unset($packageRules);
         $report = [];
         foreach ($items as [$name,$version,$kind]) {
             $result = $this->memo[$eco][$name][$version] ??= $this->evaluate($eco, $name, $version, $rules[$name] ?? [], $this->fresh[$eco]);
@@ -129,11 +133,60 @@ final class Matcher
         return $report;
     }
 
+    // Merge connected identifiers before filtering by version. A third source
+    // can bridge two records even when its own affected range is narrower.
+    private static function groupAliases(array $rules): array
+    {
+        $groups = [];
+        foreach ($rules as $rule) {
+            $ids = [$rule['id'], ...$rule['aliases']];
+            foreach ($ids as $id) {
+                $ids = array_merge($ids, $groups[$id] ?? []);
+            }
+            $ids = array_values(array_unique($ids));
+            sort($ids);
+            foreach ($ids as $id) {
+                $groups[$id] = $ids;
+            }
+        }
+        foreach ($rules as &$rule) {
+            $rule['ids'] = $groups[$rule['id']];
+        }
+
+        return $rules;
+    }
+
+    private static function affected(array $rule): array
+    {
+        if (isset($rule['constraint'])) {
+            return [$rule['constraint']];
+        }
+        $labels = [];
+        foreach ($rule['ranges'] ?? [] as $range) {
+            if (! in_array($range['type'] ?? '', ['SEMVER', 'ECOSYSTEM'], true)) {
+                continue;
+            }
+            $start = null;
+            foreach ($range['events'] ?? [] as $event) {
+                if (isset($event['introduced'])) {
+                    $start = $event['introduced'] === '0' ? '' : '≥ '.$event['introduced'];
+                } elseif ($start !== null && ($end = $event['fixed'] ?? $event['last_affected'] ?? $event['limit'] ?? null)) {
+                    $labels[] = trim($start.(isset($event['last_affected']) ? ' ≤ ' : ' < ').$end);
+                    $start = null;
+                }
+            }
+            if ($start !== null) {
+                $labels[] = $start ?: 'All versions';
+            }
+        }
+
+        return $labels ?: array_slice($rule['versions'] ?? [], 0, 10);
+    }
+
     private function evaluate(string $eco, string $name, string $version, array $rules, bool $fresh): array
     {
         $lifecycle = $this->support->lookup($eco, $name, $version);
         $findings = [];
-        $seen = [];
         $unknown = ! $fresh || in_array($name, ['php', 'rustc'], true) || str_starts_with($name, 'ext-');
         foreach ($rules as $rule) {
             try {
@@ -147,31 +200,16 @@ final class Matcher
             if (! $hit) {
                 continue;
             }
-            $ids = array_unique([$rule['id'], ...$rule['aliases']]);
-            sort($ids);
-            $key = $ids[0];
-            foreach ($ids as $alias) {
-                if (isset($seen[$alias])) {
-                    $key = $seen[$alias];
-                    break;
-                }
+            $key = $rule['ids'][0];
+            $prior = $findings[$key] ?? null;
+            $entry = ['ref' => $rule['id'], 'summary' => $rule['summary'], 'severity' => $rule['severity'], 'type' => 'dependency-vulnerability'];
+            if ($prior && self::RANK[$prior['severity']] >= self::RANK[$entry['severity']]) {
+                $entry = $prior;
             }
-            foreach ($ids as $alias) {
-                $seen[$alias] = $key;
-            }
-            $entry = ['ref' => $rule['id'], 'summary' => $rule['summary'], 'severity' => $rule['severity'], 'fixed' => $fixed, 'type' => 'dependency-vulnerability'];
-            if (isset($findings[$key])) {
-                $previous = $findings[$key];
-                if (! $entry['fixed']) {
-                    $entry['fixed'] = $previous['fixed'];
-                }
-                if (! $previous['fixed']) {
-                    $findings[$key]['fixed'] = $entry['fixed'];
-                }
-            }
-            if (! isset($findings[$key]) || self::RANK[$entry['severity']] > self::RANK[$findings[$key]['severity']]) {
-                $findings[$key] = $entry;
-            }
+            $entry['ids'] = $rule['ids'];
+            $entry['fixed'] = $fixed ?? $prior['fixed'] ?? null;
+            $entry['affected'] = array_values(array_unique(array_merge($prior['affected'] ?? [], self::affected($rule))));
+            $findings[$key] = $entry;
         }
         if (in_array($lifecycle['status'] ?? null, ['EOL soon', 'Unsupported'], true)) {
             $ended = $lifecycle['status'] === 'Unsupported';

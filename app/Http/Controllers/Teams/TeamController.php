@@ -9,6 +9,7 @@ use App\Http\Requests\Teams\DeleteTeamRequest;
 use App\Http\Requests\Teams\SaveTeamRequest;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Dependencies\Policy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -58,7 +59,9 @@ class TeamController extends Controller
         $user = $request->user();
 
         return Inertia::render('teams/edit', [
+            'dependencyDefault' => Policy::server(),
             'team' => [
+                'dependency_alert_level' => $team->dependency_alert_level,
                 'id' => $team->id,
                 'name' => $team->name,
                 'slug' => $team->slug,
@@ -97,6 +100,9 @@ class TeamController extends Controller
         $team = DB::transaction(function () use ($request, $team) {
             $team = Team::whereKey($team->id)->lockForUpdate()->firstOrFail();
 
+            if (array_key_exists('dependency_alert_level', $request->validated())) {
+                $team->dependency_alert_level = $request->validated('dependency_alert_level');
+            }
             $team->update(['name' => $request->validated('name')]);
 
             return $team;

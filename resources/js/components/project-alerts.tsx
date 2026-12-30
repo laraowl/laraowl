@@ -1,4 +1,3 @@
-import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
     Activity,
@@ -39,6 +38,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { cn } from '@/lib/utils';
 
 type Settings = {
@@ -87,6 +87,7 @@ type Props = {
 const icons: Record<string, typeof Bell> = {
     new_exception: Zap,
     security: ShieldAlert,
+    vulnerable_dependency: ShieldAlert,
     high_latency: Clock,
     error_spike: TriangleAlert,
     performance_anomaly: Activity,
@@ -284,8 +285,10 @@ function RuleEditor({
     const issue = ['new_exception', 'high_latency', 'security'].includes(
         eventType,
     );
+    const dependency = eventType === 'vulnerable_dependency';
     const spike = eventType === 'error_spike';
     const scoped =
+        dependency ||
         issue ||
         spike ||
         ['flow_observation', 'job_failed', 'deployment_error'].includes(
@@ -503,6 +506,13 @@ function RuleEditor({
                     </span>
                 </label>
             )}
+            {dependency && (
+                <p className={hint}>
+                    Set the minimum severity in Project settings → Dependencies.
+                    Each new finding can alert even when it does not open an
+                    issue.
+                </p>
+            )}
             {eventType === 'deployment_error' && (
                 <p className={hint}>
                     First occurrence of an exception on each release, once per
@@ -674,22 +684,24 @@ function RuleEditor({
                             />
                         </label>
                     )}
-                    {issue && (
+                    {(issue || dependency) && (
                         <>
-                            <label>
-                                Sample users
-                                <Input
-                                    min={0}
-                                    type="number"
-                                    value={sample.users}
-                                    onChange={(e) =>
-                                        setSample({
-                                            ...sample,
-                                            users: Number(e.target.value),
-                                        })
-                                    }
-                                />
-                            </label>
+                            {issue && (
+                                <label>
+                                    Sample users
+                                    <Input
+                                        min={0}
+                                        type="number"
+                                        value={sample.users}
+                                        onChange={(e) =>
+                                            setSample({
+                                                ...sample,
+                                                users: Number(e.target.value),
+                                            })
+                                        }
+                                    />
+                                </label>
+                            )}
                             <label>
                                 Sample priority
                                 <select
@@ -1007,6 +1019,7 @@ function Personal({ page }: { page: Props }) {
                             keys: [
                                 'new_exception',
                                 'security',
+                                'vulnerable_dependency',
                                 'regression',
                                 'deployment_error',
                                 'escalation',

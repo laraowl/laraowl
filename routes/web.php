@@ -133,6 +133,7 @@ Route::prefix('{current_team}/{project}')
         Route::get('security/threats/{hash}', [SecurityController::class, 'legacy'])->name('security.show');
 
         Route::middleware('can:manage,project')->group(function () {
+            Route::patch('settings/dependencies', [ProjectSettingsController::class, 'dependencies'])->name('projects.dependencies.update');
             Route::patch('settings/security', [SecurityController::class, 'settings'])->name('projects.security.update');
             Route::post('issues/{issue}/false-positive', [SecurityController::class, 'falsePositive'])->name('issues.false-positive');
 
