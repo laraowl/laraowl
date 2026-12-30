@@ -78,7 +78,15 @@ class TelemetryStore
                 $q->orWhere('trace_hex', $hex);
             }
         })->where('id', '!=', $except)->where('id', '>', $after)->orderBy('id')->limit(200)
-            ->get(['id', 'type', 'payload', 'created_at', 'span_hex', 'parent_hex', 'duration_ns', 'service_name']);
+            ->get(['id', 'type', 'payload', 'created_at', 'span_hex', 'parent_hex', 'duration_ns', 'service_name', 'fingerprint']);
+    }
+
+    public function timelineRequests(Project $project, ?int $id): Collection
+    {
+        return $project->records()->where('type', 'request')
+            ->when($id !== null, fn ($query) => $query->whereKey($id))
+            ->latest('id')->limit(40)
+            ->get(['id', 'type', 'trace_id', 'payload', 'duration_ns', 'service_name']);
     }
 
     public function backfill(int $projectId, int $after, int $max): int

@@ -1,4 +1,3 @@
-import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Link, router } from '@inertiajs/react';
 import {
     Activity,
@@ -11,6 +10,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EmptyChart } from '@/components/empty-chart';
+import { TraceTimeline } from '@/components/trace-timeline';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
+import { timeLabel } from '@/lib/elapsed-time';
+import { useTimelinePages } from '@/lib/timeline-pages';
 import { action, box, field, metric, number, Stat } from './shared';
 import type { Totals, Href } from './shared';
 
@@ -49,7 +52,7 @@ const panels = {
     ],
     timeline: [
         'Distributed trace',
-        'Up to 200 events for this project in timestamp order. Match an outgoing span with the receiving parent.',
+        'Events load in batches for this project. Match an outgoing span with the receiving parent.',
     ],
 };
 type Panel = keyof typeof panels;
@@ -68,55 +71,6 @@ export type OverviewData = {
     hours: number;
     backlog: Row[];
 };
-
-function Waterfall({ rows }: { rows: Row[] }) {
-    const start = Math.min(...rows.map((row) => Number(row.time)));
-    const spans = rows.map((row) => ({
-        offset: Math.max(0, (Number(row.time) - start) * 1000),
-        duration: Math.max(0, Number(row.ms)),
-        label: [row.event, row.server, row.operation]
-            .filter(Boolean)
-            .join(' · '),
-    }));
-    const end = Math.max(
-        1,
-        ...spans.map((span) => span.offset + span.duration),
-    );
-
-    return (
-        <figure className="space-y-2 border-t p-5 text-xs tabular-nums">
-            <figcaption className="flex justify-between text-muted-foreground">
-                <span>Trace waterfall · 0 ms</span>
-                <span>{end.toFixed(2)} ms</span>
-            </figcaption>
-            {spans.map(({ offset, duration, label }, index) => (
-                <div
-                    key={index}
-                    className="grid gap-1 sm:grid-cols-[32%_1fr_7rem] sm:items-center"
-                >
-                    <span className="truncate" title={label}>
-                        {label}
-                    </span>
-                    <div
-                        className="relative h-4 overflow-hidden rounded bg-muted"
-                        title={`Start +${offset.toFixed(2)} ms`}
-                    >
-                        <div
-                            className="absolute inset-y-0 min-w-0.5 rounded bg-sky-500"
-                            style={{
-                                left: `min(${(100 * offset) / end}%, calc(100% - 2px))`,
-                                width: `${(100 * duration) / end}%`,
-                            }}
-                        />
-                    </div>
-                    <span className="sm:text-right">
-                        {duration.toFixed(2)} ms
-                    </span>
-                </div>
-            ))}
-        </figure>
-    );
-}
 
 function display(
     key: string,
@@ -159,23 +113,42 @@ function display(
 const diagnostics: Panel[] = ['anomalies', 'repeated', 'slow', 'memory'];
 function Section({
     panel,
-    rows,
+    rows: initial,
+    trace,
     hours,
     children,
 }: {
     panel: Panel;
     rows: Row[];
+    trace?: string | null;
     hours: number;
     children?: React.ReactNode;
 }) {
     const displayZone = useDisplayZone();
-    const columns = Object.keys(rows[0] ?? {});
+
     const [open, setOpen] = useState(
         () =>
             panel === 'history' ||
-            (diagnostics.includes(panel) && rows.length > 0) ||
+            (diagnostics.includes(panel) && initial.length > 0) ||
             (typeof location !== 'undefined' && location.hash === '#' + panel),
     );
+    const { rows: loaded, state: page } = useTimelinePages(
+        initial,
+        open && panel === 'timeline' ? (trace ?? undefined) : undefined,
+        '0',
+        true,
+    );
+    const rows =
+        panel === 'timeline'
+            ? [...loaded].sort(
+                  (a, b) =>
+                      Number(a.time ?? Infinity) - Number(b.time ?? Infinity),
+              )
+            : loaded;
+    const columns = Object.keys(rows[0] ?? {}).filter(
+        (key) => panel !== 'timeline' || !['id', 'query_group'].includes(key),
+    );
+    const [start, move] = useState(0);
     useEffect(() => {
         const jump = () => {
             if (location.hash === '#' + panel) {
@@ -227,7 +200,31 @@ function Section({
                     </p>
                     {children}
                     {panel === 'timeline' && rows.length > 0 && (
-                        <Waterfall rows={rows} />
+                        <div className="border-t">
+                            <TraceTimeline
+                                key={trace}
+                                page={page}
+                                records={loaded.map((row) => ({
+                                    id: String(row.id),
+                                    query_group: String(row.query_group ?? ''),
+                                    type: String(row.event),
+                                    operation: String(row.operation ?? ''),
+                                    payload: {
+                                        timestamp: row.time,
+                                        duration:
+                                            row.ms === null
+                                                ? undefined
+                                                : Number(row.ms) * 1000,
+
+                                        server: row.server,
+                                        service_name: row.service,
+                                        execution_id: row.execution,
+                                        span: row.span,
+                                        parent_span: row.parent,
+                                    },
+                                }))}
+                            />
+                        </div>
                     )}
                     {rows.length ? (
                         <div className="overflow-x-auto">
@@ -239,13 +236,19 @@ function Section({
                                                 className="px-5 py-3 font-medium capitalize"
                                                 key={col}
                                             >
-                                                {col.replaceAll('_', ' ')}
+                                                {panel === 'timeline' &&
+                                                col === 'ms'
+                                                    ? 'Duration'
+                                                    : col.replaceAll('_', ' ')}
                                             </th>
                                         ))}
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {rows.map((row, i) => (
+                                    {(panel === 'timeline'
+                                        ? rows.slice(start, start + 50)
+                                        : rows
+                                    ).map((row, i) => (
                                         <tr
                                             key={i}
                                             className="border-t hover:bg-muted/30"
@@ -255,12 +258,21 @@ function Section({
                                                     key={col}
                                                     className="px-5 py-3"
                                                 >
-                                                    {display(
-                                                        col,
-                                                        row[col],
-                                                        hours,
-                                                        displayZone,
-                                                    )}
+                                                    {panel === 'timeline' &&
+                                                    col === 'ms'
+                                                        ? timeLabel(
+                                                              row.ms == null
+                                                                  ? null
+                                                                  : Number(
+                                                                        row.ms,
+                                                                    ) * 1000,
+                                                          )
+                                                        : display(
+                                                              col,
+                                                              row[col],
+                                                              hours,
+                                                              displayZone,
+                                                          )}
                                                 </td>
                                             ))}
                                         </tr>
@@ -283,6 +295,28 @@ function Section({
                                 ? 'No snapshot yet. Set LARAOWL_MONITOR_QUEUES on the client and run its scheduler.'
                                 : 'No matching events.'}
                         </p>
+                    )}
+                    {panel === 'timeline' && rows.length > 50 && (
+                        <div className="flex items-center justify-end gap-4 border-t px-5 py-3 text-xs">
+                            <button
+                                className="cursor-pointer disabled:opacity-40"
+                                disabled={!start}
+                                onClick={() => move(start - 50)}
+                            >
+                                Previous
+                            </button>
+                            <span>
+                                {start + 1}–{Math.min(start + 50, rows.length)}{' '}
+                                of {rows.length}
+                            </span>
+                            <button
+                                className="cursor-pointer disabled:opacity-40"
+                                disabled={start + 50 >= rows.length}
+                                onClick={() => move(start + 50)}
+                            >
+                                Next
+                            </button>
+                        </div>
                     )}
                 </>
             )}
@@ -620,6 +654,8 @@ export function Overview({
             ))}
             <div className={box + ' overflow-hidden'}>
                 <Section
+                    key={selected}
+                    trace={selected}
                     panel="timeline"
                     rows={sections.timeline}
                     hours={hours}

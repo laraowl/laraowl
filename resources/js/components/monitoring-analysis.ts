@@ -1,3 +1,5 @@
+import { timeLabel } from '../lib/elapsed-time.js';
+
 export type Fields = Record<string, unknown>;
 export type Event = { type: string; payload?: Fields };
 function numeric(v: unknown) {
@@ -20,7 +22,7 @@ const groups: Record<string, string> = {
     'cache-event': 'Cache',
     mail: 'Mail',
 };
-export const fmt = (n: number) => Number(n.toFixed(2)).toLocaleString() + ' ms';
+export const fmt = (n: number) => timeLabel(n * 1000);
 
 export function analyzeRequest(root: Fields, events: Event[]) {
     const start = numeric(root.timestamp);

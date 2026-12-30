@@ -1,4 +1,3 @@
-import { displayTime, useDisplayZone } from '@/lib/display-time';
 import { Head } from '@inertiajs/react';
 import { Activity, Globe, ChevronDown, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
@@ -7,6 +6,7 @@ import { CodeBlock } from '@/components/code-block';
 import { RequestAnalysis } from '@/components/request-analysis';
 import { RuntimeBadges } from '@/components/runtime-badges';
 import { SecurityFinding } from '@/components/security-finding';
+import { TraceTimeline } from '@/components/trace-timeline';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import {
@@ -15,6 +15,7 @@ import {
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import AppLayout from '@/layouts/app-layout';
+import { displayTime, useDisplayZone } from '@/lib/display-time';
 import {
     byteSize,
     durationLabel,
@@ -23,10 +24,11 @@ import {
     localEvents,
     textField,
 } from '@/lib/telemetry-details';
+import { useTimelinePages } from '@/lib/timeline-pages';
 
 export default function RecordShow({
     record,
-    relatedRecords = [],
+    relatedRecords: initial = [],
     highlight_record_id,
 }: {
     record: any;
@@ -50,6 +52,12 @@ export default function RecordShow({
         return 'text-emerald-500 border-emerald-500/20 bg-emerald-500/5';
     };
 
+    const traceId = record.trace_id || payload.trace_id || record.trace_hex;
+    const { rows: relatedRecords, state: page } = useTimelinePages(
+        initial,
+        traceId,
+        String(record.id),
+    );
     const local = localEvents(record, relatedRecords);
     const events = [
         {
@@ -97,46 +105,13 @@ export default function RecordShow({
         textField(payload.user?.id ?? payload.user) ||
         (typeof payload.user === 'number' ? String(payload.user) : null);
     const duration = durationLabel(payload);
-    const stages = [
-        ['bootstrap', 'Bootstrap'],
-        ['before_middleware', 'Before middleware'],
-        ['action', 'Controller'],
-        ['render', 'Render'],
-        ['after_middleware', 'After middleware'],
-        ['sending', 'Sending'],
-        ['terminating', 'Terminating'],
-    ].filter(([key]) => payload[key] != null);
-
     const totalEvents = events.reduce((acc, event) => acc + event.count, 0);
-
-    const subLabel = (sub: any) => {
-        const p = sub.payload || {};
-
-        switch (sub.type) {
-            case 'query':
-                return p.sql;
-            case 'outgoing-request':
-                return p.url || p.host;
-            case 'mail':
-                return p.subject || p.class;
-            case 'notification':
-                return p.class;
-            case 'request':
-                return p.route_path || p.method;
-            case 'cache':
-            case 'cache-event':
-                return `${p.type || 'cache'} ${p.key || ''}`.trim();
-            default:
-                return p.name || p.class || p.message || 'Event';
-        }
-    };
 
     const isRequest = record.type === 'request';
     const isJob = ['job-attempt', 'queued-job'].includes(record.type);
     const isCommand = ['command', 'scheduled-task'].includes(record.type);
     const isQuery = record.type === 'query';
 
-    const traceId = record.trace_hex || record.trace_id || payload.trace_id;
     const url = textField(payload.url);
 
     const title =
@@ -389,23 +364,21 @@ export default function RecordShow({
                                         Total{' '}
                                         <span className="ml-1 text-foreground">
                                             {totalEvents}
-                                            {relatedRecords.length >= 200
-                                                ? '+'
-                                                : ''}
+                                            {page.status !== 'done' ? '+' : ''}
                                         </span>
                                     </span>
                                     <span>
                                         Duration{' '}
-                                        <span className="ml-1 text-foreground">
+                                        <span className="ml-1 text-foreground normal-case">
                                             {duration || '—'}
                                         </span>
                                     </span>
                                 </div>
                             </div>
-                            {relatedRecords.length >= 200 && (
+                            {page.status !== 'done' && (
                                 <p className="text-xs text-muted-foreground">
-                                    The timeline is limited to 200 records.
-                                    Counts from linked events may be incomplete.
+                                    Some events are still missing. Counts from
+                                    linked events may be incomplete.
                                 </p>
                             )}
                             <div className="grid grid-cols-1 gap-x-12 md:grid-cols-2">
@@ -430,6 +403,16 @@ export default function RecordShow({
                             </div>
                         </div>
                     </div>
+                </Card>
+
+                <Card id="timeline" className="scroll-mt-20 py-0">
+                    <TraceTimeline
+                        key={record.id}
+                        records={[record, ...relatedRecords]}
+                        local={local}
+                        highlight={highlight_record_id}
+                        page={page}
+                    />
                 </Card>
 
                 {isRequest && (
@@ -557,123 +540,6 @@ export default function RecordShow({
                         </Card>
                     );
                 })()}
-
-                {/* Timeline Card */}
-                <Card className="border-border bg-card p-8 shadow-2xl">
-                    <div className="mb-8 flex items-center justify-between">
-                        <h3 className="text-xs font-bold text-foreground uppercase">
-                            Timeline
-                        </h3>
-                        <div className="flex gap-12 text-[10px] font-bold text-muted-foreground uppercase">
-                            <span>0ms</span>
-                            <span>{duration || '—'}</span>
-                        </div>
-                    </div>
-
-                    <div className="space-y-4">
-                        <div className="relative border-l border-border pl-4">
-                            <div className="mb-2 flex items-center justify-between">
-                                <div className="flex items-center gap-2">
-                                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                                    <span className="text-[10px] font-bold tracking-widest uppercase">
-                                        {isRequest
-                                            ? 'Request ' +
-                                              (payload.route_path ?? '')
-                                            : record.type}
-                                    </span>
-                                </div>
-                                <div className="flex h-5 items-center gap-2 rounded border border-emerald-500/30 bg-emerald-500/20 px-2">
-                                    <span className="text-[9px] font-bold text-emerald-400 uppercase">
-                                        {record.type.toUpperCase()}
-                                    </span>
-                                    {isRequest && (
-                                        <Badge className="h-3 rounded-sm border-none bg-emerald-500 px-1 text-[9px]">
-                                            {payload.status_code ||
-                                                'Not captured'}
-                                        </Badge>
-                                    )}
-                                    <span className="font-mono text-[10px] text-foreground">
-                                        {duration || '—'}
-                                    </span>
-                                    <span className="font-mono text-[10px] text-muted-foreground">
-                                        {title}
-                                    </span>
-                                </div>
-                            </div>
-
-                            {/* Sub-items (Dynamic from relatedRecords) */}
-                            <div className="mt-4 ml-4 space-y-3">
-                                {isRequest && (
-                                    <>
-                                        {stages.map(([key, label]) => (
-                                            <div
-                                                key={key}
-                                                className="flex items-center justify-between border-b border-border py-1 text-xs text-muted-foreground"
-                                            >
-                                                <span>{label}</span>
-                                                <span className="font-mono">
-                                                    {durationLabel({
-                                                        duration: payload[key],
-                                                    })}
-                                                </span>
-                                            </div>
-                                        ))}
-                                        {relatedRecords.length > 0 && (
-                                            <h3 className="pt-3 text-xs font-bold uppercase">
-                                                Trace events
-                                            </h3>
-                                        )}
-                                        {relatedRecords.map((sub, i) => (
-                                            <div
-                                                key={sub.id ?? i}
-                                                className={
-                                                    sub.id ===
-                                                    highlight_record_id
-                                                        ? 'rounded ring-1 ring-primary'
-                                                        : ''
-                                                }
-                                            >
-                                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                                    <Badge variant="outline">
-                                                        {sub.type}
-                                                    </Badge>
-                                                    <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
-                                                        {textField(
-                                                            subLabel(sub),
-                                                        ) || sub.type}
-                                                    </span>
-                                                    <span className="text-muted-foreground">
-                                                        {sub.service_name ||
-                                                            sub.payload
-                                                                ?.service_name}
-                                                    </span>
-                                                    <span className="font-mono">
-                                                        {durationLabel(
-                                                            sub.payload || {},
-                                                        )}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        ))}
-                                        {!stages.length &&
-                                            !relatedRecords.length && (
-                                                <p className="text-xs text-muted-foreground">
-                                                    No linked events captured
-                                                </p>
-                                            )}
-                                    </>
-                                )}
-
-                                {!isRequest && (
-                                    <div className="flex items-center justify-center p-8 text-xs text-muted-foreground italic">
-                                        Detailed timeline not available for this
-                                        record type.
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                </Card>
             </div>
         </>
     );

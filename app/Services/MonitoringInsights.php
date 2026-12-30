@@ -257,15 +257,8 @@ class MonitoringInsights
         if ($includeTrace) {
             $trace ??= $traces ? reset($traces) : null;
         }
-        $timeline = $trace === null ? [] : $project->records()->where('trace_id', $trace)->oldest('id')->limit(200)
-            ->cursor()->map(function (Record $row) {
-                $p = $row->payload;
-
-                return ['time' => (float) ($p['timestamp'] ?? $row->created_at->timestamp), 'event' => $row->type,
-                    'server' => $this->label($p['server'] ?? ''), 'operation' => $this->label($p['route_path'] ?? $p['name'] ?? $row->fingerprint),
-                    'ms' => round((float) ($p['duration'] ?? 0) / 1000, 2), 'execution' => $this->label($p['execution_id'] ?? $p['attempt_id'] ?? ''),
-                    'span' => $this->label($p['span'] ?? ''), 'parent' => $this->label($p['parent_span'] ?? '')];
-            })->collect()->sortBy('time')->values()->all();
+        $timeline = $trace === null ? [] : app(TelemetryStore::class)->trace($project, $trace)
+            ->map($this->timelineSummary(...))->sortBy(fn ($event) => $event['time'] ?? INF)->values()->all();
 
         return [
             'sample' => $count, 'score' => $requests ? round(100 * $satisfied / $requests) : null,
@@ -281,6 +274,30 @@ class MonitoringInsights
                 'timeline' => $timeline,
             ],
         ];
+    }
+
+    public function timelineSummary(Record $row): array
+    {
+        $p = $row->payload;
+
+        // Ingestion time does not locate an operation within the trace.
+        $time = is_numeric($p['timestamp'] ?? null) && $p['timestamp'] >= 0 ? (float) $p['timestamp'] : null;
+        if ($time === null && is_numeric($p['event_ns'] ?? null) && $p['event_ns'] >= 0) {
+            $time = $p['event_ns'] / 1e9;
+        }
+        $ms = is_numeric($p['duration_ns'] ?? null) && $p['duration_ns'] >= 0
+            ? $p['duration_ns'] / 1e6
+            : (is_numeric($p['duration'] ?? null) && $p['duration'] >= 0 ? $p['duration'] / 1000 : null);
+
+        $group = null;
+        if ($row->type === 'query' && is_string($p['sql'] ?? null) && preg_match('/^\s*select\b/i', $p['sql'])) {
+            $group = hash('sha256', json_encode([$p['connection'] ?? '', $p['file'] ?? '', $p['line'] ?? null, trim($p['sql'])], JSON_THROW_ON_ERROR));
+        }
+
+        return ['id' => (string) $row->id, 'query_group' => $group, 'time' => $time, 'event' => $row->type, 'service' => $this->label($p['service_name'] ?? ''),
+            'server' => $this->label($p['server'] ?? ''), 'operation' => $this->label($p['route_path'] ?? $p['name'] ?? $row->fingerprint),
+            'ms' => $ms, 'execution' => $this->label($p['execution_id'] ?? $p['attempt_id'] ?? ''),
+            'span' => $this->label($p['span'] ?? ''), 'parent' => $this->label($p['parent_span'] ?? '')];
     }
 
     private function label(mixed $value): string

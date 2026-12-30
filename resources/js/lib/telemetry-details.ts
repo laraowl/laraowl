@@ -1,3 +1,5 @@
+import { timeLabel } from './elapsed-time.js';
+
 type Fields = Record<string, unknown>;
 type EventRow = {
     type: string;
@@ -102,6 +104,10 @@ export function durationLabel(p: Fields) {
         return null;
     }
 
+    if (us >= 999995 || (us > 0 && us < 1)) {
+        return timeLabel(us);
+    }
+
     return us > 0 && us < 1000
         ? Number(us.toFixed(2)) + ' µs'
         : (us / 1000).toFixed(2) + ' ms';
@@ -153,6 +159,13 @@ export function localEvents(root: EventRow, rows: EventRow[]) {
         }
     }
 
+    // Cache resolved ancestry across siblings instead of walking a deep trace per row.
+    const membership = new Map<string, boolean>();
+
+    if (rootSpan) {
+        membership.set(rootSpan, true);
+    }
+
     return rows.filter((row) => {
         if (
             boundary(row) ||
@@ -170,22 +183,24 @@ export function localEvents(root: EventRow, rows: EventRow[]) {
         if (rootSpan && current) {
             const seen = new Set<string>();
 
-            while (current && !seen.has(current)) {
-                if (current === rootSpan) {
-                    return true;
-                }
-
+            while (current && !membership.has(current) && !seen.has(current)) {
                 seen.add(current);
                 const ancestor = owners.get(current);
 
                 if (!ancestor || boundary(ancestor)) {
-                    return false;
+                    break;
                 }
 
                 current = parent(ancestor);
             }
 
-            return false;
+            const local = !!current && membership.get(current) === true;
+
+            for (const id of seen) {
+                membership.set(id, local);
+            }
+
+            return local;
         }
 
         if (execution && row.payload?.execution_id) {

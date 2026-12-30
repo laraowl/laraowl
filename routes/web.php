@@ -16,6 +16,7 @@ use App\Http\Controllers\Projects\RecordController;
 use App\Http\Controllers\Projects\ReleaseController;
 use App\Http\Controllers\Projects\SecurityController;
 use App\Http\Controllers\Projects\ThresholdController;
+use App\Http\Controllers\Projects\TimelineController;
 use App\Http\Controllers\Teams\TeamController;
 use App\Http\Controllers\Teams\TeamInvitationController;
 use App\Http\Controllers\UnsubscribeController;
@@ -95,6 +96,8 @@ Route::prefix('{current_team}/{project}')
         // Monitors (Clean Routes)
         Route::get('requests', [RecordController::class, 'index'])->name('requests');
         Route::get('requests/routes/{hash}', [RecordController::class, 'showDetails'])->name('requests.show');
+        Route::get('timeline/events', [TimelineController::class, 'events'])->name('timeline.events');
+        Route::get('timeline/requests', [TimelineController::class, 'requests'])->name('timeline.requests');
         Route::get('records/{record}', [RecordController::class, 'showOccurrence'])->name('records.show');
 
         Route::get('jobs', [RecordController::class, 'index'])->name('jobs');
