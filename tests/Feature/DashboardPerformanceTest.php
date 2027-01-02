@@ -112,3 +112,34 @@ test('dashboard comparison includes the running minute and preserves custom day 
         ->and($records->chartContext($project, 'dashboard', 'custom', '2026-12-31', '2027-01-01')['baseline'])
         ->toBe('2026-12-29 00:00 – 2026-12-30 23:59');
 });
+
+test('dashboard cache preserves lists across serialized reads and recovers from corrupt entries', function (bool $populated) {
+    config([
+        'cache.stores.serialized' => ['driver' => 'array', 'serialize' => true],
+        'laraowl.dashboard_cache_store' => 'serialized',
+        'laraowl.dashboard_cache_seconds' => 5,
+    ]);
+    $this->freezeTime();
+    $project = Project::factory()->create();
+    if ($populated) {
+        app(IngestService::class)->ingest($project, [
+            ['t' => 'request', 'user' => '9'],
+            ['t' => 'exception', 'user' => '9', 'class' => 'RuntimeException', 'message' => 'Failed'],
+        ]);
+    }
+    $records = app(RecordService::class);
+    $read = fn () => json_encode($records->dashboard($project, '1h'), JSON_THROW_ON_ERROR);
+    $fresh = $read();
+    DB::enableQueryLog();
+    $cached = $read();
+    expect(collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_contains($sql, 'record_rollups')))->toBeEmpty();
+    $payload = json_decode($cached);
+    foreach (['active_users', 'impacted_users', 'recent_issues'] as $field) {
+        expect($payload->$field)->toBeArray()->toHaveCount((int) $populated);
+    }
+    expect($cached)->toBe($fresh);
+    $cache = Cache::store('serialized');
+    $key = array_key_first($cache->getStore()->all());
+    $cache->put($key, '{invalid', 5);
+    expect($read())->toBe($fresh)->and($read())->toBe($fresh);
+})->with([true, false]);

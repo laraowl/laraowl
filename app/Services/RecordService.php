@@ -41,12 +41,24 @@ class RecordService
         $report = RequestReports::open($project, $scope, $period, 'dashboard', 'desc');
         $key = "laraowl:dashboard:v8:{$report->id}:{$report->revision}:".now()->format('YmdHi');
         $result = null;
-        // Cache JSON: config/cache.php sets serializable_classes => false, so a cached collection
-        // would come back incomplete and reach the browser as an object instead of a list.
-        $read = fn ($cache) => ($hit = $cache->get($key)) === null ? null : json_decode($hit, true, flags: JSON_THROW_ON_ERROR);
         try {
             $cache = Cache::store(config('laraowl.dashboard_cache_store', 'redis'));
-            if (($hit = $read($cache)) !== null) {
+            // Cache the wire format. PHP collections cannot be restored with serializable_classes disabled.
+            $read = static function () use ($cache, $key): ?array {
+                $raw = $cache->get($key);
+                $data = is_string($raw) ? json_decode($raw, true) : null;
+                if (! is_array($data) || ! isset($data['total_requests'], $data['stats'])) {
+                    return null;
+                }
+                foreach (['active_users', 'impacted_users', 'recent_issues'] as $field) {
+                    if (! is_array($data[$field] ?? null) || ! array_is_list($data[$field])) {
+                        return null;
+                    }
+                }
+
+                return $data;
+            };
+            if (($hit = $read()) !== null) {
                 return $hit;
             }
 
@@ -54,10 +66,13 @@ class RecordService
             $lock->betweenBlockedAttemptsSleepFor(random_int(35, 80));
 
             return $lock->block(5, function () use ($cache, $key, $ttl, $build, $read, &$result) {
-                $result = $read($cache);
+                $result = $read();
                 if ($result === null) {
                     $result = $build();
-                    $cache->put($key, json_encode($result, JSON_THROW_ON_ERROR), $ttl);
+                    $encoded = json_encode($result);
+                    if ($encoded !== false) {
+                        $cache->put($key, $encoded, $ttl);
+                    }
                 }
 
                 return $result;
