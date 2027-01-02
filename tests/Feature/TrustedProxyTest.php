@@ -15,7 +15,7 @@ test('only the forwarded scheme is trusted from the configured proxy', function 
     config(['laraowl.trusted_proxy' => '*']);
     app()->getProvider(AppServiceProvider::class)->boot();
 
-    $this->get('/_test/request', [
+    $this->get('http://localhost/_test/request', [
         'X-Forwarded-Proto' => 'https',
         'X-Forwarded-Host' => 'other.example.com',
         'X-Forwarded-For' => '203.0.113.10',
@@ -23,6 +23,6 @@ test('only the forwarded scheme is trusted from the configured proxy', function 
 });
 
 test('forwarded headers are ignored without a configured proxy', function () {
-    $this->get('/_test/request', ['X-Forwarded-Proto' => 'https'])
+    $this->get('http://localhost/_test/request', ['X-Forwarded-Proto' => 'https'])
         ->assertJsonPath('scheme', 'http');
 });
