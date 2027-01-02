@@ -5,6 +5,8 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\IngestKeys;
 use App\Services\IngestService;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('guests are redirected to the login page', function () {
@@ -66,4 +68,36 @@ test('first telemetry hides SDK setup even when the selected time range has no r
         ->where('total_requests', 0)->where('sdkSetup', null));
     $project->records()->delete();
     $this->get($url)->assertInertia(fn (Assert $page) => $page->where('sdkSetup', null));
+});
+
+test('dashboard lists survive initial and partial Inertia loads from the snapshot store', function () {
+    $this->freezeTime();
+    config([
+        'cache.stores.serialized' => ['driver' => 'array', 'serialize' => true],
+        'laraowl.dashboard_cache_store' => getenv('OWL_TEST_REDIS') === '1' ? 'redis' : 'serialized',
+        'laraowl.dashboard_cache_seconds' => 30,
+    ]);
+    $user = User::factory()->create();
+    $team = $user->currentTeam;
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    app(IngestService::class)->ingest($project, [
+        ['t' => 'request', 'user' => '9'],
+        ['t' => 'exception', 'user' => '9', 'class' => 'RuntimeException', 'message' => 'Failed'],
+    ]);
+    $url = "/$team->slug/$project->slug/dashboard?period=1h";
+    $this->actingAs($user)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('active_users', 1)->has('impacted_users', 1)->has('recent_issues', 1));
+
+    DB::enableQueryLog();
+    $response = $this->get($url, [
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => (string) Inertia::getVersion(),
+        'X-Inertia-Partial-Component' => 'dashboard/index',
+        'X-Inertia-Partial-Data' => 'active_users,impacted_users,recent_issues',
+    ])->assertOk();
+    $props = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->props;
+    foreach (['active_users', 'impacted_users', 'recent_issues'] as $field) {
+        expect($props->$field)->toBeArray()->toHaveCount(1);
+    }
+    expect(collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_contains($sql, 'record_rollups')))->toBeEmpty();
 });

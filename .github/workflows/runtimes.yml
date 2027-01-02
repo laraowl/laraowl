@@ -4,6 +4,49 @@ permissions:
   contents: read
 
 jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: owl_dashboard_test
+          MYSQL_USER: owl
+          MYSQL_PASSWORD: dashboard-test
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306/tcp
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379/tcp
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, redis, gd, intl, pcntl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - name: Check dashboard rollups, date boundaries and Redis snapshots
+        env:
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.mysql.ports[3306] }}
+          DB_DATABASE: owl_dashboard_test
+          DB_USERNAME: owl
+          DB_PASSWORD: dashboard-test
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: ${{ job.services.redis.ports[6379] }}
+          OWL_TEST_REDIS: '1'
+          LARAOWL_UPDATE_CHECK: 'false'
+        run: vendor/bin/pest tests/Feature/DashboardPerformanceTest.php tests/Feature/DashboardTest.php
+
   tests:
     runs-on: ubuntu-latest
     services:
@@ -150,7 +193,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, compose]
+    needs: [tests, dashboard, compose]
     runs-on: ubuntu-latest
     permissions:
       contents: write
