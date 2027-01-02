@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Events\ModelsPruned;
+use Illuminate\Support\Collection;
 
 class Record extends Model
 {
@@ -99,31 +101,57 @@ class Record extends Model
         });
     }
 
-    /**
-     * Get the prunable model query.
-     *
-     * Cutoffs are fixed when the query is built and paired with a project id,
-     * so every pass is a range scan on (project_id, created_at) and pruning
-     * stops once the backlog is gone. Comparing against the database clock
-     * scanned the whole table per pass and kept matching newly expired rows.
-     */
+    // Laravel calls this directly for model:prune --pretend. Keep the
+    // preview compact even when thousands of projects share a retention rule.
     public function prunable(): Builder
     {
-        $projects = Project::query()
-            ->where('retention_days', '>', 0)
-            ->get(['id', 'retention_days']);
+        $now = now()->toImmutable();
+        $days = Project::query()->where('retention_days', '>', 0)->distinct()->pluck('retention_days');
 
-        if ($projects->isEmpty()) {
+        if ($days->isEmpty()) {
             return static::query()->whereRaw('1 = 0');
         }
 
-        return static::query()->where(function (Builder $query) use ($projects) {
-            foreach ($projects as $project) {
-                $query->orWhere(function (Builder $builder) use ($project) {
-                    $builder->where('project_id', $project->id)
-                        ->where('created_at', '<', now()->subDays($project->retention_days));
+        return static::query()->where(function (Builder $query) use ($days, $now) {
+            foreach ($days as $day) {
+                $query->orWhere(function (Builder $builder) use ($day, $now) {
+                    $builder->whereIn('project_id', Project::query()->select('id')->where('retention_days', $day))
+                        ->where('created_at', '<', $now->subDays((int) $day));
                 });
             }
         });
+    }
+
+    // Freeze both bounds once. Late arrivals and newly expired records wait
+    // for the next run. Limit the number of predicates as well as each delete.
+    public function pruneAll(int $chunkSize = 1000): int
+    {
+        $now = now()->toImmutable();
+        $last = static::max('id');
+        if ($last === null) {
+            return 0;
+        }
+
+        $total = 0;
+        $size = max(1, $chunkSize);
+        Project::query()->where('retention_days', '>', 0)
+            ->select(['id', 'retention_days'])->chunkById(64, function (Collection $projects) use ($now, $last, $size, &$total) {
+                $query = static::query()->where('id', '<=', $last)->where(function (Builder $query) use ($projects, $now) {
+                    foreach ($projects->groupBy('retention_days') as $days => $group) {
+                        $query->orWhere(fn (Builder $q) => $q->whereIn('project_id', $group->pluck('id'))
+                            ->where('created_at', '<', $now->subDays((int) $days)));
+                    }
+                })->limit($size);
+
+                do {
+                    $count = (clone $query)->delete();
+                    if ($count > 0) {
+                        $total += $count;
+                        event(new ModelsPruned(static::class, $total));
+                    }
+                } while ($count === $size);
+            });
+
+        return $total;
     }
 }

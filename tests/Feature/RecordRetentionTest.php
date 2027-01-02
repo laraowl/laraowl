@@ -2,6 +2,7 @@
 
 use App\Models\Project;
 use App\Models\Record;
+use App\Models\Team;
 use Illuminate\Database\Events\ModelsPruned;
 use Illuminate\Database\Query\Grammars\MariaDbGrammar;
 use Illuminate\Database\Query\Grammars\MySqlGrammar;
@@ -73,13 +74,10 @@ test('the prune query compares against fixed cutoffs on every driver', function 
     $connection = $query->getConnection();
     $sql = str_replace(['`', '"', '[', ']'], '', (new $grammar($connection))->compileSelect($query));
 
-    expect($sql)
-        ->toBe('select * from records where ((project_id = ? and created_at < ?) or (project_id = ? and created_at < ?))')
-        ->and(array_map(strval(...), $query->getBindings()))
-        ->toBe([
-            (string) $short->id, (string) now()->subDays(1),
-            (string) $long->id, (string) now()->subDays(30),
-        ]);
+    expect(substr_count($sql, 'created_at < ?'))->toBe(2)
+        ->and(substr_count($sql, 'project_id in (select id from projects'))->toBe(2);
+    $bindings = array_map(strval(...), $query->getBindings());
+    expect($bindings)->toContain('1', '30', (string) now()->subDays(1), (string) now()->subDays(30));
 })->with([
     'mysql' => MySqlGrammar::class,
     'mariadb' => MariaDbGrammar::class,
@@ -137,4 +135,22 @@ test('pruning does nothing when every project keeps its records', function () {
     Record::factory()->create(['project_id' => $project->id, 'created_at' => now()->subYears(2)]);
 
     expect((new Record)->pruneAll())->toBe(0);
+});
+
+test('pruning bounds project batches and leaves concurrent backfills for the next run', function () {
+    $this->freezeSecond();
+    $team = Team::factory()->create();
+    $projects = Project::factory()->count(130)->create(['team_id' => $team->id, 'retention_days' => 7]);
+    $old = ['created_at' => now()->subDays(8)];
+    foreach ($projects as $project) {
+        Record::factory()->create($old + ['project_id' => $project->id]);
+    }
+    $late = null;
+    Event::listen(ModelsPruned::class, function () use (&$late, $projects, $old) {
+        $late ??= Record::factory()->create($old + ['project_id' => $projects->last()->id]);
+    });
+    expect((new Record)->prunable()->count())->toBe(130);
+    expect((new Record)->pruneAll(32))->toBe(130);
+    $this->assertModelExists($late);
+    expect((new Record)->pruneAll(32))->toBe(1);
 });
