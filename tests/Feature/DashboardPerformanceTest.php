@@ -89,3 +89,16 @@ test('uncached dashboard preserves minute keys across midnight and separates pro
         ->and($data['active_users']->first()->user_id)->toBe('a')
         ->and((int) $data['active_users']->first()->request_count)->toBe(2);
 });
+
+test('both dashboard windows quote the signal alias for the current database', function () {
+    $project = Project::factory()->create();
+    $db = DB::connection();
+    $db->enableQueryLog();
+    app(RecordService::class)->getDashboardStats($project, '1h');
+    $queries = collect($db->getQueryLog())->pluck('query')
+        ->filter(fn ($sql) => str_contains($sql, "THEN 'jobs' ELSE type END AS"));
+    expect($queries)->toHaveCount(2);
+    foreach ($queries as $sql) {
+        expect($sql)->toContain('END AS '.$db->getQueryGrammar()->wrap('signal'));
+    }
+});

@@ -1845,7 +1845,7 @@ class RecordService
         $group = "CASE WHEN type IN ('job-attempt', 'queued-job') THEN 'jobs' ELSE type END";
         $rows = RecordRollup::query()->where('project_id', $project->id)
             ->whereIn('type', $types)->forPeriod($period, $from, $to)
-            ->select($this->totalColumns())->selectRaw("$group AS signal")
+            ->select($this->totalColumns())->selectRaw("$group AS ".$this->col('signal'))
             ->groupByRaw($group)->toBase()->get();
 
         return $this->dashboardSignals($rows);
