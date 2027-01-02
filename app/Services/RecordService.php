@@ -143,11 +143,11 @@ class RecordService
             $start = Carbon::parse($from)->utc();
             $end = Carbon::parse($to)->utc();
             if (strlen($to) === 10) {
-                $end->endOfDay();
+                $end = $end->endOfDay();
             }
             if ($start <= $end && $start->second === 0 && $start->diffInHours($end) <= 48) {
                 $dates = [];
-                for ($day = $start->copy()->startOfDay(); $day <= $end; $day->addDay()) {
+                for ($day = $start->copy()->startOfDay(); $day <= $end; $day = $day->addDay()) {
                     $dates[] = $day->toDateString();
                 }
                 $parts = RequestSlices::read($project, $scope.':'.$project->team_id,
@@ -257,7 +257,7 @@ class RecordService
         }
         $dates = [];
         $last = Carbon::parse($end)->startOfDay();
-        for ($day = Carbon::parse($start)->startOfDay(); $day <= $last; $day->addDay()) {
+        for ($day = Carbon::parse($start)->startOfDay(); $day <= $last; $day = $day->addDay()) {
             if (count($dates) >= 2) {
                 return null;
             }
@@ -1277,7 +1277,7 @@ class RecordService
         } else {
             $end = now()->startOfMinute();
             if ($type !== 'uptime') {
-                $end->addMinute();
+                $end = $end->addMinute();
             }
             $start = $end->copy()->subMinutes(['1h' => 60, '24h' => 1440, '7d' => 10080, '14d' => 20160, '30d' => 43200][$period]);
         }

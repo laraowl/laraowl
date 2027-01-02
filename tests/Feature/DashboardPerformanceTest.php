@@ -102,3 +102,13 @@ test('both dashboard windows quote the signal alias for the current database', f
         expect($sql)->toContain('END AS '.$db->getQueryGrammar()->wrap('signal'));
     }
 });
+
+test('dashboard comparison includes the running minute and preserves custom day boundaries', function () {
+    $this->travelTo(now()->setDate(2026, 12, 31)->setTime(23, 59, 30));
+    $project = Project::factory()->create();
+    $records = app(RecordService::class);
+    expect($records->chartContext($project, 'dashboard', '1h', null, null)['baseline'])
+        ->toBe('2026-12-31 22:00 – 2026-12-31 22:59')
+        ->and($records->chartContext($project, 'dashboard', 'custom', '2026-12-31', '2027-01-01')['baseline'])
+        ->toBe('2026-12-29 00:00 – 2026-12-30 23:59');
+});
