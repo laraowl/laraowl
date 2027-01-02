@@ -1,27 +1,19 @@
-import { useHttp } from '@inertiajs/react';
 import {
     useEffect,
+    useRef,
     useEffectEvent,
     useState,
     useSyncExternalStore,
 } from 'react';
-import {
-    timestampOf,
-    walkNewer,
-    withNewer,
-    withOlder,
-} from '@/lib/live-requests';
-import type {
-    FeedPage,
-    FeedState,
-    LiveRequest,
-    NewerRequests,
-} from '@/lib/live-requests';
+import { walkNewer, withNewer, withOlder } from '@/lib/live-requests';
+import type { FeedPage, FeedState, LiveRequest } from '@/lib/live-requests';
+import { timelineRead } from '@/lib/timeline-pages';
 
 export { MAX_ROWS } from '@/lib/live-requests';
 export type { LiveRequest } from '@/lib/live-requests';
 
 export type LiveRequestFilters = {
+    user?: string | null;
     status: string | null;
     method: string | null;
     search: string | null;
@@ -41,6 +33,12 @@ export const POLL_INTERVAL_MS = 5000;
 
 /** How long a newly arrived row stays highlighted. */
 const FRESH_HIGHLIGHT_MS = 2500;
+
+function subscribeVisibility(onChange: () => void) {
+    document.addEventListener('visibilitychange', onChange);
+
+    return () => document.removeEventListener('visibilitychange', onChange);
+}
 
 function socketConnection(): any {
     if (typeof window === 'undefined') {
@@ -84,13 +82,21 @@ export function useLiveRequests({
     feedUrl,
     initialRequests,
     initialCursor,
+    initialAsOf,
 }: {
     projectId?: number | string;
     feedUrl: string;
     initialRequests: LiveRequest[];
+    initialAsOf: number;
     initialCursor: string | null;
 }) {
-    const { get } = useHttp<Record<string, never>, FeedPage>();
+    const watermark = useRef(initialAsOf);
+    const [cleared, setCleared] = useState<number | null>(null);
+    const hidden = useSyncExternalStore(
+        subscribeVisibility,
+        () => document.hidden,
+        () => false,
+    );
 
     const [feed, setFeed] = useState<FeedState>(() => ({
         requests: initialRequests,
@@ -111,46 +117,40 @@ export function useLiveRequests({
     );
     const transport: LiveTransport = socketConnected ? 'websocket' : 'polling';
 
-    const fetchNewer = useEffectEvent(async (isStale: () => boolean) => {
-        const newestHeld = feed.requests[0];
-        let newer: NewerRequests;
-
-        if (newestHeld === undefined) {
-            const page = await get(feedUrl);
-
-            newer = { requests: page.requests, continuesAt: page.next_cursor };
-        } else {
-            const since = Math.floor(timestampOf(newestHeld) / 1000);
-
-            newer = await walkNewer(
-                (cursor) =>
-                    get(
-                        withQuery(
-                            feedUrl,
-                            cursor === null ? { since } : { since, cursor },
-                        ),
-                    ),
-                newestHeld,
+    const fetchNewer = useEffectEvent(async (signal: AbortSignal) => {
+        const since = watermark.current;
+        let next = since;
+        const newer = await walkNewer(async (cursor) => {
+            const page = await timelineRead<FeedPage>(
+                withQuery(
+                    feedUrl,
+                    cursor === null ? { since } : { since, cursor },
+                ),
+                signal,
             );
-        }
 
-        // Paused or remounted while the pages loaded: the next refresh
-        // starts again from the rows still held.
-        if (isStale()) {
+            if (cursor === null) {
+                next = page.as_of ?? since;
+            }
+
+            return page;
+        }, feed.requests[0]);
+
+        if (signal.aborted || document.hidden) {
             return;
         }
 
+        watermark.current = next;
         const known = new Set(feed.requests.map((request) => request.id));
         const arrivedIds = newer.requests
             .filter((request) => !known.has(request.id))
             .map((request) => request.id);
 
-        setFeed((current) => withNewer(current, newer));
-
         if (arrivedIds.length === 0) {
             return;
         }
 
+        setFeed((current) => withNewer(current, newer));
         // Each arrival keeps its highlight for the full period, even when
         // the next batch lands before it has faded.
         setFreshIds((current) => new Set([...current, ...arrivedIds]));
@@ -168,11 +168,11 @@ export function useLiveRequests({
     });
 
     useEffect(() => {
-        if (paused) {
+        if (paused || hidden) {
             return;
         }
 
-        let disposed = false;
+        const controller = new AbortController();
         let inFlight = false;
         let queued = false;
         let lastRunAt = 0;
@@ -181,7 +181,7 @@ export function useLiveRequests({
         // Bursts of ingest events collapse into at most one request per
         // MIN_REFRESH_MS, and never more than one in flight.
         const refresh = () => {
-            if (disposed) {
+            if (controller.signal.aborted || document.hidden) {
                 return;
             }
 
@@ -205,9 +205,21 @@ export function useLiveRequests({
             inFlight = true;
             lastRunAt = Date.now();
 
-            fetchNewer(() => disposed)
-                .then(() => setFailing(false))
-                .catch(() => setFailing(true))
+            fetchNewer(controller.signal)
+                .then(() => {
+                    if (!controller.signal.aborted) {
+                        setFailing(false);
+                    }
+                })
+                .catch(() => {
+                    if (!controller.signal.aborted) {
+                        setFailing(true);
+                        timer ??= setTimeout(() => {
+                            timer = null;
+                            refresh();
+                        }, POLL_INTERVAL_MS);
+                    }
+                })
                 .finally(() => {
                     inFlight = false;
 
@@ -236,7 +248,7 @@ export function useLiveRequests({
         }, POLL_INTERVAL_MS);
 
         return () => {
-            disposed = true;
+            controller.abort();
 
             if (timer) {
                 clearTimeout(timer);
@@ -245,7 +257,7 @@ export function useLiveRequests({
             clearInterval(poll);
             channel?.stopListening('.ProjectDataIngested', refresh);
         };
-    }, [paused, projectId]);
+    }, [paused, hidden, projectId, socketConnected]);
 
     const loadOlder = async () => {
         const cursor = feed.historyCursor;
@@ -257,7 +269,10 @@ export function useLiveRequests({
         setLoadingOlder(true);
 
         try {
-            const page = await get(withQuery(feedUrl, { cursor }));
+            const page = await timelineRead<FeedPage>(
+                withQuery(feedUrl, { cursor }),
+                new AbortController().signal,
+            );
 
             setFeed((current) => withOlder(current, page, cursor));
             setFailing(false);
@@ -269,9 +284,15 @@ export function useLiveRequests({
     };
 
     return {
-        requests: feed.requests,
+        requests:
+            cleared === null
+                ? feed.requests
+                : feed.requests.filter((row) => row.id > cleared),
+        clear: () =>
+            setCleared(Math.max(0, ...feed.requests.map((row) => row.id))),
+        cleared: cleared !== null,
         freshIds,
-        canLoadOlder: feed.historyCursor !== null,
+        canLoadOlder: cleared === null && feed.historyCursor !== null,
         loadOlder,
         loadingOlder,
         paused,

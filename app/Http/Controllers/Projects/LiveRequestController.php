@@ -23,9 +23,10 @@ class LiveRequestController extends Controller
         $period = $request->query('period', '1h');
         $from = $request->query('from');
         $to = $request->query('to');
-        $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search']));
+        $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search', 'user']));
 
         return Inertia::render('projects/requests/live', [
+            'as_of' => now()->timestamp,
             ...$this->requestFeed->page($project, $filters, $period, $from, $to),
             'filters' => $filters,
             'period' => $period,
@@ -44,15 +45,16 @@ class LiveRequestController extends Controller
         $period = $request->query('period', '1h');
         $from = $request->query('from');
         $to = $request->query('to');
-        $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search']));
+        $filters = $this->requestFeed->filters($request->only(['status', 'method', 'search', 'user']));
         $since = $request->integer('since');
         $cursor = $request->query('cursor');
         $cursor = is_string($cursor) ? $cursor : null;
 
-        if ($since > 0) {
-            return response()->json($this->requestFeed->since($project, $filters, $period, $from, $to, $since, $cursor));
-        }
+        $now = now()->timestamp;
+        $data = $since > 0
+            ? $this->requestFeed->poll($project, $filters, $period, $from, $to, min($since, $now), $cursor, $now)
+            : $this->requestFeed->page($project, $filters, $period, $from, $to, $cursor);
 
-        return response()->json($this->requestFeed->page($project, $filters, $period, $from, $to, $cursor));
+        return response()->json($data + ['as_of' => $now])->header('Cache-Control', 'private, no-store');
     }
 }

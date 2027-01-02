@@ -7,6 +7,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\IngestService;
 use App\Services\RequestFeedService;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A user, the team they own, and a project in it.
@@ -373,4 +374,39 @@ test('guests are sent to the login page', function () {
     [, $team, $project] = liveFeedTenant();
 
     $this->get(liveFeedUrl('requests.live', $team, $project))->assertRedirect(route('login'));
+});
+
+test('live user filter is exact and route limits respect disabled thresholds', function () {
+    [$user,$team,$p] = liveFeedTenant();
+    $p->thresholds()->create(['type' => 'route', 'key' => '/', 'value' => 25, 'is_enabled' => true]);
+    $p->thresholds()->create(['type' => 'route', 'key' => '/off', 'value' => 5, 'is_enabled' => false]);
+    liveFeedRequest($p, ['user' => '123']);
+    liveFeedRequest($p, ['user' => '12', 'route_path' => '/off']);
+    liveFeedRequest($p, ['user' => '12']);
+    $this->actingAs($user)->getJson(liveFeedUrl('requests.live.feed', $team, $p, ['user' => '12']))
+        ->assertOk()->assertJsonCount(2, 'requests')->assertJsonPath('requests.0.threshold_ms', 25)
+        ->assertJsonPath('requests.1.threshold_ms', null)->assertJsonStructure(['as_of']);
+});
+
+test('live polls share one bounded batch per project, second and filter', function () {
+    [,,$p] = liveFeedTenant();
+    [,,$other] = liveFeedTenant();
+    for ($i = 0; $i < 105; $i++) {
+        liveFeedRequest($p, ['user' => (string) $i]);
+    }
+    $feed = app(RequestFeedService::class);
+    $now = time();
+    $poll = fn ($project, $filter = [], $t = 0) => $feed->poll($project, $feed->filters($filter), '1h', null, null, $now, null, $now + $t);
+    $db = DB::connection();
+    $db->enableQueryLog();
+    $db->flushQueryLog();
+    for ($i = 0; $i < 50; $i++) {
+        expect($poll($p)['requests'])->toHaveCount(100);
+    }
+    expect(count($db->getQueryLog()))->toBeLessThanOrEqual(3);
+    expect($poll($other)['requests'])->toBeEmpty();
+    expect($poll($p, ['user' => '0'])['requests'])->toHaveCount(1);
+    $new = liveFeedRequest($p);
+    expect($poll($p, [], 1)['requests'][0]['id'])->toBe($new->id);
+    $db->disableQueryLog();
 });

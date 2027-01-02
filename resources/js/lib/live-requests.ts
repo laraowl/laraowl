@@ -10,6 +10,7 @@ export type LiveRequest = {
     path: string;
     route: string | null;
     status_code: number | null;
+    threshold_ms?: number | null;
     duration: number | null;
     ip: string | null;
     server: string | null;
@@ -20,6 +21,7 @@ export type LiveRequest = {
  * One page from the feed endpoint, newest first.
  */
 export type FeedPage = {
+    as_of?: number;
     requests: LiveRequest[];
     next_cursor: string | null;
 };
@@ -96,7 +98,7 @@ function bounded(
  */
 export async function walkNewer(
     fetchPage: (cursor: string | null) => Promise<FeedPage>,
-    newestHeld: LiveRequest,
+    newestHeld: LiveRequest | undefined,
 ): Promise<NewerRequests> {
     const requests: LiveRequest[] = [];
     let cursor: string | null = null;
@@ -111,7 +113,7 @@ export async function walkNewer(
         if (
             cursor === null ||
             oldest === undefined ||
-            newestFirst(oldest, newestHeld) >= 0
+            (newestHeld && newestFirst(oldest, newestHeld) >= 0)
         ) {
             return { requests, continuesAt: null };
         }
@@ -167,4 +169,12 @@ export function withOlder(
     }
 
     return bounded(combined(state.requests, page.requests), page.next_cursor);
+}
+
+export function slowRequest(row: LiveRequest) {
+    return (
+        row.duration != null &&
+        row.threshold_ms != null &&
+        row.duration > row.threshold_ms * 1000
+    );
 }

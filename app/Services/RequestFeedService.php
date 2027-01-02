@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Models\Project;
 use App\Models\Record;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 
@@ -63,7 +66,7 @@ class RequestFeedService
      * monitoring listings treat their sort and filter parameters.
      *
      * @param  array<string, mixed>  $input
-     * @return array{status: string|null, method: string|null, search: string|null}
+     * @return array{status: string|null, method: string|null, search: string|null, user?: string}
      */
     public function filters(array $input): array
     {
@@ -71,7 +74,10 @@ class RequestFeedService
         $method = is_string($input['method'] ?? null) ? Str::upper($input['method']) : null;
         $search = is_string($input['search'] ?? null) ? Str::limit(trim($input['search']), 200, '') : '';
 
+        $user = is_string($input['user'] ?? null) ? trim($input['user']) : '';
+
         return [
+            ...($user !== '' && mb_strlen($user) <= 64 ? ['user' => $user] : []),
             'status' => in_array($status, self::STATUS_CLASSES, true) ? $status : null,
             'method' => in_array($method, self::METHODS, true) ? $method : null,
             'search' => $search === '' ? null : $search,
@@ -81,7 +87,7 @@ class RequestFeedService
     /**
      * The newest requests, or the page that follows the given cursor.
      *
-     * @param  array{status: string|null, method: string|null, search: string|null}  $filters
+     * @param  array{status: string|null, method: string|null, search: string|null, user?: string}  $filters
      * @return array{requests: list<array<string, mixed>>, next_cursor: string|null}
      */
     public function page(Project $project, array $filters, ?string $period, ?string $from, ?string $to, ?string $cursor = null): array
@@ -94,6 +100,56 @@ class RequestFeedService
         );
     }
 
+    protected function pollScope(Project $project): ?string
+    {
+        return 'local';
+    }
+
+    // Share only simultaneous identical refreshes. Never use a SQL cache for polling.
+    public function poll(Project $project, array $filters, ?string $period, ?string $from, ?string $to, int $since, ?string $cursor, int $now): array
+    {
+        $read = fn () => $this->since($project, $filters, $period, $from, $to, $since, $cursor);
+        if ($cursor !== null || ($scope = $this->pollScope($project)) === null) {
+            return $read();
+        }
+
+        $identity = hash('sha256', serialize([$scope, $project->team_id, $project->id, $filters, $period, $from, $to, $since, $now]));
+        // Database-backed deployments use a bounded set of encrypted, host-local
+        // slots. A collision is a miss, never a response from another query.
+        $local = in_array(config('cache.default'), ['database', 'file'], true);
+        $cache = Cache::store($local ? 'file' : null);
+        $key = 'live:'.($local ? substr($identity, 0, 2) : $identity);
+        $lookup = static function () use ($cache, $key, $identity, $local) {
+            $entry = $cache->get($key);
+            if (($entry['identity'] ?? null) !== $identity) {
+                return null;
+            }
+            try {
+                return $local ? decrypt($entry['page']) : $entry['page'];
+            } catch (DecryptException) {
+                return null;
+            }
+        };
+        if (($page = $lookup()) !== null) {
+            return $page;
+        }
+        $lock = $cache->lock($key.':lock', 5);
+        $lock->betweenBlockedAttemptsSleepFor(30);
+        try {
+            return $lock->block(1, static function () use ($lookup, $read, $cache, $key, $identity, $local) {
+                if (($page = $lookup()) !== null) {
+                    return $page;
+                }
+                $page = $read();
+                $cache->put($key, ['identity' => $identity, 'page' => $local ? encrypt($page) : $page], 2);
+
+                return $page;
+            });
+        } catch (LockTimeoutException) {
+            abort(429, 'Retry on next refresh.');
+        }
+    }
+
     /**
      * Requests recorded from the given moment on, newest first, a page at a time.
      *
@@ -101,7 +157,7 @@ class RequestFeedService
      * window. Its cursor also works with page(), so the client can carry on
      * into history from wherever it stopped walking.
      *
-     * @param  array{status: string|null, method: string|null, search: string|null}  $filters
+     * @param  array{status: string|null, method: string|null, search: string|null, user?: string}  $filters
      * @return array{requests: list<array<string, mixed>>, next_cursor: string|null}
      */
     public function since(Project $project, array $filters, ?string $period, ?string $from, ?string $to, int $since, ?string $cursor = null): array
@@ -135,7 +191,7 @@ class RequestFeedService
     }
 
     /**
-     * @param  array{status: string|null, method: string|null, search: string|null}  $filters
+     * @param  array{status: string|null, method: string|null, search: string|null, user?: string}  $filters
      * @return HasMany<Record, Project>
      */
     protected function query(Project $project, array $filters, ?string $period, ?string $from, ?string $to): HasMany
@@ -143,6 +199,7 @@ class RequestFeedService
         return $project->records()
             ->ofType('request')
             ->forPeriod($period, $from, $to)
+            ->when(isset($filters['user']), fn (Builder $query) => $query->where('user_key', $filters['user']))
             ->when($filters['status'], fn (Builder $query, string $status) => $query->where('payload->status_code', 'like', $status[0].'%'))
             ->when($filters['method'], fn (Builder $query, string $method) => $query->where('payload->method', $method))
             ->when($filters['search'], fn (Builder $query, string $search) => $query->where(fn (Builder $query) => $query
@@ -159,13 +216,18 @@ class RequestFeedService
      * Shape request records into the lean rows the feed renders.
      *
      * @param  Collection<int, Record>  $records
-     * @return list<array{id: int, created_at: string, method: string, path: string, route: string|null, status_code: int|null, duration: float|null, ip: string|null, server: string|null, user: array{id: string, name: string|null}|null}>
+     * @return list<array{id: int, created_at: string, method: string, path: string, route: string|null, status_code: int|null, duration: float|null, threshold_ms: float|null, ip: string|null, server: string|null, user: array{id: string, name: string|null}|null}>
      */
     public function present(Project $project, Collection $records): array
     {
         $names = $this->userNames($project, $records);
 
-        return $records->map(function (Record $record) use ($names): array {
+        $route = fn (Record $row) => $this->stringFrom($row->payload, 'route_path') ?? $this->stringFrom($row->payload, 'path') ?? '/';
+        $limits = $records->isEmpty() ? collect() : $project->thresholds()->where('type', 'route')
+            ->whereIn('key', $records->map($route)->uniqueStrict()->all())->get(['key', 'value', 'is_enabled'])->keyBy('key');
+
+        return $records->map(function (Record $record) use ($names, $route, $limits): array {
+            $limit = $limits->get($route($record));
             $payload = $record->payload;
             $userId = $this->userIdFor($payload);
 
@@ -176,6 +238,7 @@ class RequestFeedService
                 'path' => $this->pathFor($payload),
                 'route' => $this->stringFrom($payload, 'route_path'),
                 'status_code' => is_numeric($payload['status_code'] ?? null) ? (int) $payload['status_code'] : null,
+                'threshold_ms' => $limit ? ($limit->is_enabled ? (float) $limit->value : null) : 1000,
                 'duration' => is_numeric($payload['duration'] ?? null) ? (float) $payload['duration'] : null,
                 'ip' => $record->ip,
                 'server' => $this->stringFrom($payload, 'server'),
@@ -259,8 +322,8 @@ class RequestFeedService
         $ids = $records
             ->filter(fn (Record $record): bool => $this->userNameFrom($record->payload) === null)
             ->map(fn (Record $record): ?string => $this->userIdFor($record->payload))
-            ->filter()
-            ->unique()
+            ->filter(fn ($id) => $id !== null)
+            ->uniqueStrict()
             ->values();
 
         if ($ids->isEmpty()) {
@@ -274,7 +337,7 @@ class RequestFeedService
                 $records->max('created_at')->copy()->addSeconds(self::USER_LOOKUP_WINDOW_SECONDS),
             ])
             ->whereIn('payload->id', $ids->all())
-            ->latest()
+            ->latest()->limit(200)
             ->get(['payload'])
             ->reduce(function (array $names, Record $user): array {
                 $id = $this->stringFrom($user->payload, 'id');

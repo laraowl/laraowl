@@ -4,7 +4,10 @@ import { useEffect, useState, useMemo } from 'react';
 export function useTimelineUrl() {
     const path = usePage().url.split(/[?#]/)[0];
 
-    return path.replace(/\/(records\/[^/]+|insights)\/?$/, '') + '/timeline';
+    return (
+        path.replace(/\/(records\/[^/]+|insights|requests\/live)\/?$/, '') +
+        '/timeline'
+    );
 }
 
 export async function timelineRead<T>(

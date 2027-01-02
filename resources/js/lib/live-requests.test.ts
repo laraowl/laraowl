@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
     MAX_ROWS,
+    slowRequest,
     newestFirst,
     walkNewer,
     withNewer,
@@ -349,4 +350,19 @@ describe('loading older requests', () => {
             assertConsistent(state, site);
         });
     });
+});
+
+test('slow rows respect disabled thresholds and exact millisecond boundaries', () => {
+    const site = fakeSite();
+    site.record(1, 0);
+    const rows = site.sorted();
+    assert.equal(slowRequest({ ...rows[0], threshold_ms: 1 }), false);
+    assert.equal(
+        slowRequest({ ...rows[0], threshold_ms: 1, duration: 1001 }),
+        true,
+    );
+    assert.equal(
+        slowRequest({ ...rows[0], threshold_ms: null, duration: 10000000 }),
+        false,
+    );
 });
