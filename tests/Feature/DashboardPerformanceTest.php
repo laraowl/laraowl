@@ -4,6 +4,7 @@ use App\Models\Project;
 use App\Services\IngestService;
 use App\Services\RecordService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 test('dashboard counts all unique users across hours without exposing the window count', function () {
     $project = Project::factory()->create();
@@ -30,6 +31,33 @@ test('dashboard snapshots refresh on ingest, isolate projects and bypass custom 
         ->and($records->dashboard($project, '1h', '2025-01-01')['total_requests'])->toBe(1);
     $this->travel(6)->seconds();
     expect($records->dashboard($project, '1h')['total_requests'])->toBe(1);
+});
+
+test('a cached dashboard sends the browser the same data as a fresh one', function () {
+    // Serialize like Redis does. config/cache.php sets serializable_classes => false, so a cached
+    // object comes back incomplete and the browser gets {...} where it expects a list.
+    config([
+        'cache.stores.serialized' => ['driver' => 'array', 'serialize' => true],
+        'laraowl.dashboard_cache_store' => 'serialized',
+        'laraowl.dashboard_cache_seconds' => 5,
+    ]);
+    $this->freezeTime();
+    $project = Project::factory()->create();
+    app(IngestService::class)->ingest($project, [
+        ['t' => 'request', 'user' => '9'],
+        ['t' => 'exception', 'user' => '9', 'class' => 'RuntimeException', 'message' => 'Failed'],
+    ]);
+    $records = app(RecordService::class);
+    $fresh = json_decode(json_encode($records->dashboard($project, '1h')), true);
+
+    DB::enableQueryLog();
+    $cached = json_decode(json_encode($records->dashboard($project, '1h')), true);
+
+    expect(collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_contains($sql, 'record_rollups')))->toBeEmpty()
+        ->and($fresh['active_users'])->toHaveCount(1)
+        ->and($fresh['impacted_users'])->toHaveCount(1)
+        ->and($fresh['recent_issues'])->toHaveCount(1)
+        ->and($cached)->toBe($fresh);
 });
 
 test('a Redis outage falls back to the live dashboard', function () {

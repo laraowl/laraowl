@@ -39,22 +39,25 @@ class RecordService
             return $build();
         }
         $report = RequestReports::open($project, $scope, $period, 'dashboard', 'desc');
-        $key = "laraowl:dashboard:v7:{$report->id}:{$report->revision}:".now()->format('YmdHi');
+        $key = "laraowl:dashboard:v8:{$report->id}:{$report->revision}:".now()->format('YmdHi');
         $result = null;
+        // Cache JSON: config/cache.php sets serializable_classes => false, so a cached collection
+        // would come back incomplete and reach the browser as an object instead of a list.
+        $read = fn ($cache) => ($hit = $cache->get($key)) === null ? null : json_decode($hit, true, flags: JSON_THROW_ON_ERROR);
         try {
             $cache = Cache::store(config('laraowl.dashboard_cache_store', 'redis'));
-            if (($hit = $cache->get($key)) !== null) {
+            if (($hit = $read($cache)) !== null) {
                 return $hit;
             }
 
             $lock = $cache->lock($key.':refresh', 30);
             $lock->betweenBlockedAttemptsSleepFor(random_int(35, 80));
 
-            return $lock->block(5, function () use ($cache, $key, $ttl, $build, &$result) {
-                $result = $cache->get($key);
+            return $lock->block(5, function () use ($cache, $key, $ttl, $build, $read, &$result) {
+                $result = $read($cache);
                 if ($result === null) {
                     $result = $build();
-                    $cache->put($key, $result, $ttl);
+                    $cache->put($key, json_encode($result, JSON_THROW_ON_ERROR), $ttl);
                 }
 
                 return $result;
