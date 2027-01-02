@@ -473,7 +473,7 @@ This handles:
 | **Overview** | High-level project health — requests, errors, performance at a glance |
 | **Issues** | Exceptions, failed operations, security evidence, dependency findings and bulk management |
 | **Insights** | Release comparisons, dependency health and project security summaries |
-| **Requests** | HTTP traffic analysis with route-level breakdown |
+| **Requests** | HTTP traffic analysis with route-level breakdown, plus a live feed of every individual request, filterable by status, method, path, IP or user |
 | **Exceptions** | Grouped errors with stack traces and occurrence tracking |
 | **Jobs** | Queue job monitoring — processed, failed, duration |
 | **Commands** | Artisan command execution history |

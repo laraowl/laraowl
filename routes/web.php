@@ -10,6 +10,7 @@ use App\Http\Controllers\Projects\IngestKeyController;
 use App\Http\Controllers\Projects\InsightsController;
 use App\Http\Controllers\Projects\IntegrationController;
 use App\Http\Controllers\Projects\IssueController;
+use App\Http\Controllers\Projects\LiveRequestController;
 use App\Http\Controllers\Projects\ProjectController;
 use App\Http\Controllers\Projects\ProjectSettingsController;
 use App\Http\Controllers\Projects\RecordController;
@@ -98,6 +99,8 @@ Route::prefix('{current_team}/{project}')
         Route::get('requests/routes/{hash}', [RecordController::class, 'showDetails'])->name('requests.show');
         Route::get('timeline/events', [TimelineController::class, 'events'])->name('timeline.events');
         Route::get('timeline/requests', [TimelineController::class, 'requests'])->name('timeline.requests');
+        Route::get('requests/live', [LiveRequestController::class, 'index'])->name('requests.live');
+        Route::get('requests/live/feed', [LiveRequestController::class, 'feed'])->name('requests.live.feed');
         Route::get('records/{record}', [RecordController::class, 'showOccurrence'])->name('records.show');
 
         Route::get('jobs', [RecordController::class, 'index'])->name('jobs');

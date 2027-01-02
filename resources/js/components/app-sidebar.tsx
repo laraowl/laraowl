@@ -33,6 +33,7 @@ import {
     SidebarHeader,
 } from '@/components/ui/sidebar';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
+import { useCurrentUrl } from '@/hooks/use-current-url';
 import type { PageProps } from '@/types';
 import type { NavItem } from '@/types';
 
@@ -41,6 +42,7 @@ export function AppSidebar() {
     const canManageProject =
         props.currentTeam?.role === 'owner' ||
         props.currentTeam?.role === 'admin';
+    const { isCurrentOrParentUrl } = useCurrentUrl();
     const teamSlug = props.currentTeam?.slug || '';
 
     const projects = (props as any).projects || [];
@@ -84,6 +86,9 @@ export function AppSidebar() {
             title: 'Requests',
             href: withPeriod(`/${teamSlug}/${projectSlug}/requests`),
             icon: Activity,
+            isActive: isCurrentOrParentUrl(
+                `/${teamSlug}/${projectSlug}/requests`,
+            ),
         },
         {
             title: 'Flows',
