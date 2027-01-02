@@ -23,7 +23,7 @@
 
 ---
 
-**Upgrading from v1.4.0?** Read the [v1.5.0 release notes and upgrade checklist](RELEASE_NOTES.md#upgrade-from-v140) before changing clients. Apply all eleven migrations and restart the server processes first.
+**Upgrading from v1.4.0?** Read the [v1.5.1 upgrade checklist](RELEASE_NOTES.md#upgrade-from-v140) before changing clients. Apply all eleven migrations and restart the server processes first.
 
 ## Why LaraOwl?
 

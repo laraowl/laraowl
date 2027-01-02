@@ -1,58 +1,41 @@
-# LaraOwl v1.5.0
+# LaraOwl v1.5.1
 
-Community now connects failed requests, security events and dependency advisories to Issues. Start in the dashboard, follow a finding to its evidence and compare the affected release with the previous one.
+This release adds Live Requests and fixes three dashboard failures.
 
-**Upgrade the server first.** This release includes eleven migrations. Keep the existing SDKs running until the new server, workers and scheduler are ready. The companion releases are PHP v1.4.0, Go v0.2.0 and Rust v0.2.0.
+## Live Requests
 
-## What changed
+Open **Requests → Live** to follow individual requests. Thanks to [@iamoracle](https://github.com/iamoracle) for the original feed in [#62](https://github.com/laraowl/laraowl/pull/62).
 
-### Issues and alerts
+- Filter by user ID, status, method or search text. Select a request to inspect its timeline in a side panel.
+- Slow rows use the route threshold in milliseconds. Routes without a setting use one second. Disabled thresholds stay off.
+- Pause freezes updates. Clear hides existing rows locally until you reload or change filters. Hidden tabs stop live reads and catch up on return.
 
-- Issues opens on **Open** across all dates, independently of the dashboard time range. Explicit status filters still work. Select multiple issues to resolve, ignore or reopen them.
-- The first HTTP 5xx response, failed job attempt, failed scheduled task or nonzero integer command exit code can open an issue even without an exception. Ordinary 4xx responses and error logs alone do not trigger this rule. Notification thresholds still apply.
-- Failure details show structured diagnostics, the related request and filterable trace events. A matching exception takes precedence in the same batch. If it arrives within 24 hours, it can enrich the original issue without adding another occurrence.
-- Root cause hints connect related issues and shared call sites. Related exception notifications can be grouped while each issue retains its own history. Security alerts have separate routing rules.
+## Login and proxy settings
 
-### Security and privacy
+Thanks to Anthony Bär for [#63](https://github.com/laraowl/laraowl/pull/63). Fortify now groups login attempts by account and IP when it resolves an existing user. Laravel reads `LARAOWL_TRUSTED_PROXY` through configuration so the setting survives configuration caching. Only the forwarded scheme is trusted.
 
-- Review security findings in **Issues** and summaries in **Insights**. Older security links redirect to Issues. Attack activity shows targeted paths, earlier requests and the retained timeline with sensitive details masked.
-- Detection correlates supported authentication, authorization and rate-limit outcomes with requests. Ordinary missing assets and requests for `/robots.txt` alone should stay quiet. Correlation separates unrelated accounts on shared networks, counts mirrored outcomes once and excludes delayed events from current bursts. Failed ingestion transactions roll back their observations.
-- **Project Settings → Security** controls sensitivity, recovery and notifications. Shadow mode observes detections without opening security incidents or sending their alerts. Temporary false-positive rules can target an issue, route or field and preserve request history.
-- Users can show names, emails and IDs together when the SDK supplies them. Additional filtering protects sensitive properties from older clients and preserves readable activity labels.
+## Retention and cache events
 
-### Dependency health
+Thanks to S M Rishad for the pruning and cache fixes from [#61](https://github.com/laraowl/laraowl/pull/61).
 
-- **Insights → Dependencies** shows the inventory by reporting instance, version changes, missing coverage, advisory references, available fixes and runtime support dates. The dashboard highlights unmuted high and critical findings for recently reporting services.
-- The server matches reported versions against OSV and Packagist locally. It refreshes PHP, Laravel, Go and Rust support information from upstream sources and endoflife.date. If the API is unavailable, the sync can read the endoflife.date GitHub repository. Unknown dates stay unknown.
-- Related CVE, GHSA and PKSA identifiers and affected version ranges appear together. An identifier added later can match the existing Issue and preserve its history.
-- **Project settings → Dependencies** lets you pause monitoring or choose separate minimum severities for vulnerability Issues and alerts. By default, high and critical package findings open Issues and trigger the **Vulnerable dependency** inbox rule. Existing project, team and server choices still apply. Repeated checks of an unchanged finding do not generate duplicate alerts. Enabled rules can notify you when fresh reports confirm the fix. New and existing projects start with no additional external recipients. Review the rule to choose environments and delivery channels.
-- The PHP SDK now includes Livewire by default and checks local Composer metadata. Go can recognize additional modules from its local checksum cache. The Rust inventory skips malformed entries and counts omissions. All three SDKs support `LARAOWL_EXCLUDE_PACKAGES`. For private mirrors or forks, consider `LARAOWL_DISCOVER_PACKAGES=false` on PHP and Go.
-- Support warnings start within 90 days of a known deadline, become medium within 30 days and high after support ends. Managers can mute a finding for 1, 7 or 30 days with a reason.
-- A fresh inventory can resolve an issue when the reporting instances confirm the fix. Missing packages, stale lifecycle data and lock-file hints alone do not prove remediation. Coverage depends on SDK settings and what each running service reports.
+- Record pruning uses a fixed cutoff and processes up to 64 projects per batch. Records that expire during cleanup wait until the next run. A retention setting of zero keeps records.
+- LaraOwl ignores identifiable Laravel `Cache::flexible()` timestamp keys before counting or storing new events. Existing totals stay unchanged. The server cannot distinguish these keys if the SDK has already masked them.
 
-Thanks to [@sintoda](https://github.com/sintoda) for the production feedback in [#65](https://github.com/laraowl/laraowl/issues/65).
+## Dashboard fixes
 
-### Performance and diagnostics
+- [#67](https://github.com/laraowl/laraowl/issues/67) — MySQL can now calculate totals for both the selected and previous time windows. LaraOwl quotes the reserved SQL alias using the database driver.
+- [#68](https://github.com/laraowl/laraowl/issues/68) — Relative charts include the current minute on PHP 8.5. Date calculations retain immutable Carbon results when advancing minutes and days.
+- [#69](https://github.com/laraowl/laraowl/issues/69) — Cached dashboards preserve the active users, impacted users and recent issues lists. Invalid snapshots are rebuilt on demand. Thanks to [@SanzarRehman](https://github.com/SanzarRehman) for the JSON cache fix and regression test in [#70](https://github.com/laraowl/laraowl/pull/70).
 
-- Explore the interactive **Timeline** on record details and in **Insights → Overview → Distributed trace**. Expand stages, filter events by type or search, pin a time and drag across the ruler to zoom. Select an event to inspect its timing and available source information. Use **Fullscreen** to focus on a long trace. The timeline loads linked records in batches and renders only the visible region and nearby rows.
-- Inspect the **Slowest path** estimate, highlight possible **N+1** queries and check the **Time breakdown** for database, cache, external API and overlapping work. **Compare requests** shows differences in duration, captured call counts and stage timings against a request from the same project.
-- The dashboard offers setup commands for PHP, Go and Rust, with a copy button for the selected SDK.
-- Application Health scores HTTP 5xx responses, P95 latency and failed job attempts with weights of 50%, 35% and 15%. Each signal needs 20 samples. Available signals share the remaining weight. The dashboard compares compatible periods and prioritizes suggested investigations.
-- Request waterfalls separate database, cache, outgoing and concurrent work. Overlapping time counts once. Repeated queries at the same call site can suggest an N+1 problem. User journeys connect retained activity leading up to a failure.
-- Release comparisons include P50, P95 and P99 latency, mean and peak response times, errors, queries per request and mean peak memory where samples exist.
-- Interactive charts support drag-to-zoom, reset, release markers and sparse or empty periods. **Custom → Display time** switches between UTC and local time across charts, tables and details, including local 12-hour formatting where applicable.
-- Uptime uses the selected range and a compact check history. Search, filters, record navigation, loading states, notification details and tablet layouts have been improved. Alerts and live refresh share project channels.
-- Long-range request reports reuse incremental day and partial-period summaries. New deliveries invalidate affected snapshots. Dashboard counts, percentile ordering, time boundaries and per-user rankings have been corrected. Insights can reuse stable route summaries and fall back when history is ambiguous.
-- Updated locked PHP and JavaScript dependencies, including CommonMark, email-validator, nette/utils, minimatch, brace-expansion and nonrecursive-glob-match. Use the shipped lock files when rebuilding.
-- Automated checks now cover report performance, chart ranges, overlapping spans, ingestion retries, access control, time windows and advisory matching.
+## Upgrade from v1.5.0
 
-### Optional Cloud trial
+Update the Community server, rebuild frontend assets and refresh the configuration cache if enabled. Restart long-running processes. Docker users can follow the [Docker upgrade steps](docker/README.md#upgrade-docker). This patch adds no migrations, SDK changes or environment variables. Old dashboard snapshots expire under their previous key. No Redis flush is required.
 
-Team owners and admins can open Cloud registration directly from the dashboard and general project settings. Storage analytics also suggests managed hosting when the local application volume is at least 85% full. This reflects the filesystem containing Laravel’s storage directory, which can differ from the database volume.
-
-Dismissing the dashboard or storage suggestion hides both for that account in the current browser. The Cloud card in General settings stays visible and has no dismiss button. Links include fixed campaign and placement labels, omit the referrer and send no project or account details. No request to Cloud is made by the promotion before a click. All Community features remain available.
+Open a project dashboard twice within the cache lifetime and check the user lists, recent issues and previous period. Try both a relative window and a custom date range. Verify login and HTTPS behind your proxy, then open **Requests → Live**. Check retention counts with `php artisan model:prune --model='App\Models\Record' --pretend` on the server before the next scheduled run. To roll back this patch, restore the v1.5.0 application and restart the workers.
 
 ## Upgrade from v1.4.0
+
+Follow the full checklist below when skipping v1.5.0. See the [v1.5.0 feature notes](https://github.com/laraowl/laraowl/blob/v1.5.0/RELEASE_NOTES.md) for the original changes.
 
 ### 1. Prepare the server
 

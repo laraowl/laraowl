@@ -32,7 +32,7 @@ The app applies migrations before starting its web process. Caddy serves uploads
 
 ## Upgrade Docker
 
-For **v1.4.0 → v1.5.0**, review the [migration requirements and rollback plan](../RELEASE_NOTES.md#upgrade-from-v140) before rebuilding. Keep the SDKs on their current versions until the new server is healthy. Plan disk space for the PostgreSQL index and the first advisory download.
+For **v1.4.0 → v1.5.1**, review the [migration requirements and rollback plan](../RELEASE_NOTES.md#upgrade-from-v140) before rebuilding. Keep the SDKs on their current versions until the new server is healthy. Plan disk space for the PostgreSQL index and the first advisory download.
 
 Back up your database, storage, key and configuration. Remove any old runtime selector and web worker settings from the server environment. Earlier Docker deployments used Bitnami Redis. Drain queued jobs and back up Redis before changing images. Check data format and volume ownership before starting the new Redis service. The new Debian app containers use UID 33 for www-data. Check write access on an existing storage volume from Alpine.
 
