@@ -53,6 +53,9 @@ class IngestService
                 return false;
             }
 
+            // Keep the original receipt digest. Only real events reach usage,
+            // storage, rollups and delivery listeners.
+            $records = array_values(array_filter($records, fn ($data) => ! $this->isFrameworkCacheBookkeeping($data)));
             $store = app(TelemetryStore::class);
             $records = $store->freshEvents($project->id, $records);
             if (! $records) {
@@ -82,7 +85,7 @@ class IngestService
 
             foreach ($records as $index => $data) {
                 $type = $data['t'] ?? null;
-                if (! $type || $this->isFrameworkCacheBookkeeping($type, $data)) {
+                if (! $type) {
                     continue;
                 }
 
@@ -206,9 +209,11 @@ class IngestService
      * the time it was stored), so every flexible lookup arrived as two events: one miss looked like two, and hits and
      * writes doubled too. Only the value's own event is kept.
      */
-    protected function isFrameworkCacheBookkeeping(string $type, array $data): bool
+    protected function isFrameworkCacheBookkeeping(array $data): bool
     {
-        return $type === 'cache-event' && str_starts_with((string) ($data['key'] ?? ''), 'illuminate:cache:flexible:');
+        return in_array($data['t'] ?? null, ['cache-event', 'cache'], true)
+            && is_string($data['key'] ?? null)
+            && str_starts_with($data['key'], 'illuminate:cache:flexible:created:');
     }
 
     /**

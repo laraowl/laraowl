@@ -1,9 +1,11 @@
 <?php
 
+use App\Events\TelemetryBatchRecorded;
 use App\Models\Project;
 use App\Models\RecordRollup;
 use App\Services\IngestService;
 use App\Services\RollupWriter;
+use Illuminate\Support\Facades\Event;
 
 function rollupFor(Project $project, string $type): ?RecordRollup
 {
@@ -241,4 +243,19 @@ test('ordinary requests batch together and security findings stay on the correct
         ->and($records[100]->issue_id)->not->toBeNull()
         ->and($records[100]->payload['_security_score'])->toBe(50)
         ->and((int) rollupFor($project, 'request')->count)->toBe(200);
+});
+
+test('flexible cache metadata never reaches delivery listeners or changes real cache keys', function () {
+    $project = Project::factory()->create();
+    $batches = [];
+    Event::listen(TelemetryBatchRecorded::class, function ($batch) use (&$batches) {
+        $batches[] = $batch->records;
+    });
+    $metadata = ['t' => 'cache-event', 'type' => 'hit', 'key' => 'illuminate:cache:flexible:created:items'];
+    ingestRecords($project, [$metadata]);
+    ingestRecords($project, [$metadata, ['t' => 'cache-event', 'type' => 'hit', 'key' => 'illuminate:cache:flexible:items']]);
+    expect($batches)->toHaveCount(1)
+        ->and($batches[0])->toHaveCount(1)
+        ->and($batches[0][0]['key'])->toBe('illuminate:cache:flexible:items')
+        ->and(rollupFor($project, 'cache-event')->hits)->toBe(1);
 });
